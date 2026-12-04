@@ -22,4 +22,11 @@ public interface ISqlDebugRenderer
     /// <paramref name="parameters"/> made visible.
     /// </summary>
     string Render(string sql, IReadOnlyDictionary<string, object?> parameters);
+
+    /// <summary>
+    /// As <see cref="Render(string, IReadOnlyDictionary{string, object?})"/>, with a say over large
+    /// values. When <paramref name="fullValues"/> is <c>false</c> a renderer may shorten them.
+    /// </summary>
+    string Render(string sql, IReadOnlyDictionary<string, object?> parameters, bool fullValues) =>
+        Render(sql, parameters);
 }

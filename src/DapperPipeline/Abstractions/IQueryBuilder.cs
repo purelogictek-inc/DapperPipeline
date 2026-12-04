@@ -214,4 +214,10 @@ public interface IQueryBuilder
 
     /// <summary>Returns a debug-friendly SQL string with DECLARE/SET statements for all parameters.</summary>
     string ToDebug();
+
+    /// <summary>
+    /// As <see cref="ToDebug()"/>. Pass <c>true</c> to render large collections and provider values
+    /// (vectors) whole instead of shortened with a warning.
+    /// </summary>
+    string ToDebug(bool fullValues) => ToDebug();
 }

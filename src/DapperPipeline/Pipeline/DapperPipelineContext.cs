@@ -11,6 +11,7 @@ internal sealed class DapperPipelineContext(ILogger logger, IsolationLevel defau
 
     public int? CommandTimeout { get; set; }
     public bool LogSql { get; set; } = true;
+    public bool LogSqlFullValues { get; set; }
     public int RetryCount { get; set; }
     public bool VerifyAlignment { get; set; }
 
@@ -41,6 +42,7 @@ internal sealed class DapperPipelineContext(ILogger logger, IsolationLevel defau
         CommandTimeout = null;
         RetryCount = 0;
         LogSql = true;
+        LogSqlFullValues = false;
         VerifyAlignment = false;
     }
 

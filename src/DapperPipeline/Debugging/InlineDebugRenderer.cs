@@ -11,7 +11,7 @@ namespace DapperPipeline.Debugging;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The substitution itself is shared here because it has a trap in it — see <see cref="Render"/> —
+/// The substitution itself is shared here because it has a trap in it — see <c>Render</c> —
 /// while the <em>literal syntax</em> genuinely differs by engine (PostgreSQL wants <c>TRUE</c> and
 /// <c>ARRAY[…]</c>; SQLite wants <c>1</c> and <c>x'…'</c>). Dialects override
 /// <see cref="Literal"/> and nothing else.
@@ -23,8 +23,18 @@ namespace DapperPipeline.Debugging;
 /// </remarks>
 public abstract class InlineDebugRendererBase : ISqlDebugRenderer
 {
+    /// <summary>
+    /// A collection or provider object (a vector, say) whose literal is longer than this many
+    /// characters is shortened in debug output, unless full values are asked for.
+    /// </summary>
+    public const int MaxValueLength = 4000;
+
     /// <inheritdoc />
-    public string Render(string sql, IReadOnlyDictionary<string, object?> parameters)
+    public string Render(string sql, IReadOnlyDictionary<string, object?> parameters) =>
+        Render(sql, parameters, fullValues: false);
+
+    /// <inheritdoc />
+    public string Render(string sql, IReadOnlyDictionary<string, object?> parameters, bool fullValues)
     {
         ArgumentNullException.ThrowIfNull(sql);
         ArgumentNullException.ThrowIfNull(parameters);
@@ -33,12 +43,71 @@ public abstract class InlineDebugRendererBase : ISqlDebugRenderer
         // collision routine — substituting the short one first would corrupt the long one.
         var ordered = parameters.OrderByDescending(p => p.Key.Length);
 
+        var shortened = 0;
         var sb = new StringBuilder(sql);
         foreach (var (name, value) in ordered)
-            sb.Replace(name, Literal(value));
+        {
+            var literal = fullValues ? Literal(value) : Capped(value, ref shortened);
+            sb.Replace(name, literal);
+        }
 
-        return "-- Debug rendering: values inlined. Do not execute; the pipeline runs the parameterized form.\n"
-             + sb;
+        var header = "-- Debug rendering: values inlined. Do not execute; the pipeline runs the parameterized form.\n";
+        if (shortened > 0)
+            header +=
+                $"-- WARNING: {shortened} value(s) longer than {MaxValueLength} characters were shortened, each marked with '…'.\n" +
+                "-- This SQL will not run as shown. For the full values use ToDebug(fullValues: true),\n" +
+                "-- or Context(ctx => ctx.LogSqlFullValues = true) for logged SQL.\n";
+
+        return header + sb;
+    }
+
+    /// <summary>
+    /// Renders a value, shortening a large collection or provider object. Strings, byte arrays and
+    /// primitives are always rendered whole.
+    /// </summary>
+    private string Capped(object? value, ref int shortened)
+    {
+        if (value is null or string or byte[]) return Literal(value);
+
+        if (value is IEnumerable items)
+        {
+            // Keep the leading items that fit, without rendering the ones that do not.
+            var kept = new List<object?>();
+            var length = 0;
+            var total = 0;
+            foreach (var item in items)
+            {
+                total++;
+                if (length > MaxValueLength) continue;
+                length += Literal(item).Length + 2;
+                if (length <= MaxValueLength) kept.Add(item);
+            }
+
+            if (kept.Count == total) return Collection(items);
+
+            shortened++;
+            var rest = kept.Count == 0 ? $"{total} items not shown" : $"{total - kept.Count} more of {total} items";
+            return $"{Collection(SameElementType(items, kept))} … {rest}";
+        }
+
+        var literal = Literal(value);
+        if (literal.Length <= MaxValueLength) return literal;
+
+        shortened++;
+        var head = literal[..40];
+        if (literal[0] == '\'') head += "'";
+        return $"{head} … {literal.Length - 40} more characters";
+    }
+
+    /// <summary>Copies the kept items into an array of the source's element type, so a dialect
+    /// that renders by element type still sees it.</summary>
+    private static IEnumerable SameElementType(IEnumerable source, List<object?> kept)
+    {
+        if (source.GetType().GetElementType() is not { } elementType) return kept;
+
+        var array = Array.CreateInstance(elementType, kept.Count);
+        for (var i = 0; i < kept.Count; i++) array.SetValue(kept[i], i);
+        return array;
     }
 
     /// <summary>Renders a value as a SQL literal for this engine.</summary>

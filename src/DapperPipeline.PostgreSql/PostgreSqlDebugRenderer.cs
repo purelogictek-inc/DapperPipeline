@@ -36,5 +36,16 @@ internal sealed class PostgreSqlDebugRenderer : InlineDebugRendererBase
     protected override string Blob(byte[] value) => $"'\\x{Convert.ToHexString(value)}'";
 
     /// <inheritdoc />
-    protected override string Collection(IEnumerable items) => $"ARRAY[{LiteralsOf(items)}]";
+    protected override string Collection(IEnumerable items) =>
+        $"ARRAY[{LiteralsOf(items)}]{ArrayCast(items.GetType().GetElementType())}";
+
+    // pgvector values render as quoted text, and an array of text will not go into a vector column.
+    // Matched by name so this package needs no pgvector reference.
+    private static string ArrayCast(Type? elementType) => elementType?.FullName switch
+    {
+        "Pgvector.Vector" => "::vector[]",
+        "Pgvector.HalfVector" => "::halfvec[]",
+        "Pgvector.SparseVector" => "::sparsevec[]",
+        _ => "",
+    };
 }

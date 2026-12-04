@@ -276,7 +276,7 @@ internal sealed class DapperPipeline(
         }
 
         if (_context.LogSql && logger.IsEnabled(LogLevel.Debug))
-            logger.LogDebug("SQL:\n{Sql}", queryBuilder.ToDebug());
+            logger.LogDebug("SQL:\n{Sql}", queryBuilder.ToDebug(_context.LogSqlFullValues));
 
         // 5. The reader groups were drained during the build loop above — once per run, before any
         // attempt. That ordering is load-bearing: processor.Readers is destructive, so draining it

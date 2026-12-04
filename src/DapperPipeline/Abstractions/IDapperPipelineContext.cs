@@ -21,6 +21,12 @@ public interface IDapperPipelineContext
     bool LogSql { set; }
 
     /// <summary>
+    /// Logged SQL shortens large collections and provider values (vectors) and says so in a
+    /// warning. Set <c>true</c> to log them whole. Default <c>false</c>.
+    /// </summary>
+    bool LogSqlFullValues { set; }
+
+    /// <summary>
     /// Maximum number of retry attempts for transient errors (deadlock, timeout, network).
     /// Defaults to <c>0</c> (no retries).
     /// </summary>
