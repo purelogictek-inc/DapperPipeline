@@ -3,6 +3,61 @@
 Notable changes to DapperPipeline. Versions are the NuGet package versions
 (`PureLogicTek.DapperPipeline` and the three dialect satellites, released together).
 
+## 1.13.0
+
+PostgreSQL work: data sources, pgvector, and a scanner fix. Everything here was run against
+PostgreSQL 17 with pgvector 0.8.7 unless marked otherwise.
+
+### ✨ New — `PostgreSqlDialect` takes an `NpgsqlDataSource`
+
+`new PostgreSqlDialect(dataSource)` opens connections from your data source, so type plugins
+registered on its builder (pgvector, PostGIS, NodaTime) are active. The dialect never disposes it.
+The connection-string constructor is unchanged.
+
+### ✨ New — `Sql.Value(x)` binds a value of any type
+
+For types the interpolation handler has no overload for — a pgvector `Vector`, an array. The value
+is always bound as a parameter, never written into the SQL, so the compile-time guarantee is
+unchanged: a bare object in a hole is still a compile error.
+
+`Sql.Value(vector)` needs a Dapper type handler (`Pgvector.Dapper`'s `VectorTypeHandler`); without
+one Dapper refuses the parameter. A `Vector` column in a `RowSet` needs no handler and no renderer
+change — a 500-row insert of 1,024-dimension vectors goes through `unnest` in one round trip.
+No DapperPipeline package depends on pgvector.
+
+### 🐞 Fixed — PostgreSQL: `tsv @@to_tsquery(...)` threw "Unknown parameter"
+
+Written without a space, the scanner read `@to_tsquery` as a parameter. `@@` is now an operator
+whatever follows it. The scanner also skips dollar-quoted strings (`$$…$$`, `$tag$…$tag$`) and block
+comments that span lines, both of which it previously scanned for parameters.
+
+### 🔀 Changed — debug output shortens large collections and vectors
+
+`ToDebug()` on PostgreSQL, SQLite and custom dialects now shortens a collection or provider value
+whose literal runs past 4,000 characters, and opens with a warning that says so. A 500-row vector
+insert renders in about 6 KB instead of megabytes. This applies to any large rowset array on
+PostgreSQL, not only vectors. For the full values: `ToDebug(fullValues: true)`, or
+`Context(ctx => ctx.LogSqlFullValues = true)` for logged SQL. Strings are never shortened, and SQL
+Server output is unchanged.
+
+PostgreSQL debug output also casts an array of vectors (`ARRAY[…]::vector[]`), so it runs when pasted.
+
+### 🔎 Improved — PostgreSQL: a rowset column of an array type fails with a clear message
+
+A `float[]` column became an array of arrays, which Npgsql cannot bind; it failed inside Npgsql.
+It now fails in the renderer, naming the column. `byte[]` columns are unaffected.
+
+### ⚠️ Upgrade note — Npgsql 10 and Dapper 2.1.79
+
+The PostgreSQL package now requires Npgsql 10.0.3 or later (was 9.0.0), and the core requires
+Dapper 2.1.79 or later (was 2.1.35). Npgsql 10 changes some defaults of its own — `date` and `time`
+columns read untyped now come back as `DateOnly` and `TimeOnly` — so read its release notes if you
+are coming from 9.
+
+Not measured: `Vector` compares by content, so each bind hashes the whole vector for parameter
+deduplication, and equal vectors in one run share a parameter. The cost was not measured and
+nothing was changed.
+
 ## 1.12.0
 
 ### 🔀 Changed — alignment verification is now opt-in

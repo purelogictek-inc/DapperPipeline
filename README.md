@@ -151,6 +151,9 @@ services.AddDapperPipeline(new SqlServerDialect(connectionString));
 // PostgreSQL
 services.AddDapperPipeline(new PostgreSqlDialect(connectionString));
 
+// PostgreSQL through an NpgsqlDataSource — see "PostgreSQL: data sources and pgvector"
+// services.AddDapperPipeline(new PostgreSqlDialect(dataSource));
+
 // SQLite
 services.AddDapperPipeline(new SqliteDialect(connectionString));
 
@@ -271,6 +274,7 @@ builder.Append($"WHERE Name = '{userInput}'");
 | `SqlIdentifier` (from `x.SqlIdentifier()` / `Sql.Identifier(x)`) | Validates the string, emits raw |
 | `BoundParam<T>` (returned from `state.Bound<T>(name)`) | Emits the registered name (`@MyName`) directly |
 | `SqlText` (from `x.SqlParam()`) | Binds the string as a **parameter** — the safe door for string *values* |
+| `SqlValue<T>` (from `Sql.Value(x)`) | Binds a value of any type as a **parameter** — for provider types such as a pgvector `Vector` |
 | **bare `string`** | **Compile error** — use `x.SqlParam()` for a value, or `x.SqlIdentifier()` for a name |
 
 ### Identifier position — `x.SqlIdentifier()`
@@ -937,6 +941,54 @@ driver you use. To support any other database, reference the core `PureLogicTek.
 and implement `IDatabaseDialect` — the pipeline core uses `DbConnection` and `DbException` exclusively,
 with no SQL Server coupling.
 
+## PostgreSQL: data sources and pgvector
+
+Npgsql type plugins register on an `NpgsqlDataSource`, so hand the dialect the data source instead
+of a connection string. Build it once at startup; the dialect never disposes it.
+
+```csharp
+using Dapper;
+using Npgsql;
+using Pgvector.Dapper;
+
+var dataSourceBuilder = new NpgsqlDataSourceBuilder(connectionString);
+dataSourceBuilder.UseVector();                             // Pgvector package
+var dataSource = dataSourceBuilder.Build();
+
+SqlMapper.AddTypeHandler(new VectorTypeHandler());         // Pgvector.Dapper package
+
+services.AddDapperPipeline(new PostgreSqlDialect(dataSource));
+```
+
+DapperPipeline itself has no pgvector dependency — `Pgvector` and `Pgvector.Dapper` are yours to
+reference. Bind a vector in a hole with `Sql.Value`, and put one in a rowset like any other column:
+
+```csharp
+using Pgvector;
+
+var queryVector = new Vector(new float[] { 0.1f, 0.2f, 0.3f });
+var limit = 10;
+
+builder.Append($"""
+    SELECT id, body
+    FROM   chunk
+    WHERE  body_tsv @@ websearch_to_tsquery('english', {status.SqlParam()})
+    ORDER  BY embedding <=> {Sql.Value(queryVector)}
+    LIMIT  {limit}
+    """);
+
+var chunks = new List<(string Body, Vector Embedding)>();
+var rows = builder.RowSet("c", chunks, map => {
+    map.Column("body",      x => x.Body);
+    map.Column("embedding", x => x.Embedding);
+});
+
+builder.Append($"INSERT INTO chunk (body, embedding) SELECT c.body, c.embedding FROM {rows}");
+```
+
+Without the pgvector packages, a `float[]` cast in SQL also works for a single value:
+`{Sql.Value(floats)}::vector`. A rowset column cannot be an array type; use `Vector`.
+
 ## Debugging
 
 ```csharp
@@ -949,13 +1001,18 @@ Each dialect renders debug output the way **its own client** expects — the ren
 | Dialect | Output | Paste into |
 |---|---|---|
 | SQL Server | `DECLARE @p001_Id AS bigint` / `SET @p001_Id = 42` + the SQL | SSMS |
-| PostgreSQL | values inlined — `TRUE`/`FALSE`, `ARRAY[…]` for the arrays a rowset binds | psql |
+| PostgreSQL | values inlined — `TRUE`/`FALSE`, `ARRAY[…]` for the arrays a rowset binds, `'[1,2,3]'` for a vector | psql |
 | SQLite | values inlined — `1`/`0` for booleans, `x'…'` for blobs | `sqlite3` |
 | custom dialect | generic inlined literals | anything |
 
 > ⚠️ **Debug output is for reading, never for running.** Inlining values produces exactly the
 > concatenated SQL this library exists to prevent. The pipeline executes the *parameterized* form —
 > the rendering is labelled accordingly.
+
+A collection or provider value (a vector) whose literal runs past 4,000 characters is shortened and
+the output opens with a warning saying so. To see everything, call `builder.ToDebug(fullValues: true)`,
+or set `Context(ctx => ctx.LogSqlFullValues = true)` for the SQL the pipeline logs. Strings are never
+shortened. SQL Server output is unchanged.
 
 ## License
 
