@@ -121,6 +121,7 @@ Install the dialect package for your database — it pulls in the `DapperPipelin
 dotnet add package PureLogicTek.DapperPipeline.SqlServer     # SQL Server / Azure SQL
 dotnet add package PureLogicTek.DapperPipeline.Sqlite        # SQLite
 dotnet add package PureLogicTek.DapperPipeline.PostgreSql    # PostgreSQL
+dotnet add package PureLogicTek.DapperPipeline.PostgreSql.Pgvector   # PostgreSQL + pgvector
 ```
 
 The core `PureLogicTek.DapperPipeline` package carries **no database driver**, so you only ever pull
@@ -137,6 +138,7 @@ implement `IDatabaseDialect`.
 | `PureLogicTek.DapperPipeline.SqlServer` | core + `Microsoft.Data.SqlClient` |
 | `PureLogicTek.DapperPipeline.Sqlite` | core + `Microsoft.Data.Sqlite` |
 | `PureLogicTek.DapperPipeline.PostgreSql` | core + `Npgsql` |
+| `PureLogicTek.DapperPipeline.PostgreSql.Pgvector` | PostgreSql + `Pgvector`, `Pgvector.Dapper` |
 
 **Target frameworks:** net8.0, net9.0, net10.0
 
@@ -943,25 +945,15 @@ with no SQL Server coupling.
 
 ## PostgreSQL: data sources and pgvector
 
-Npgsql type plugins register on an `NpgsqlDataSource`, so hand the dialect the data source instead
-of a connection string. Build it once at startup; the dialect never disposes it.
+For pgvector, add `PureLogicTek.DapperPipeline.PostgreSql.Pgvector` and register with one line. It
+builds an `NpgsqlDataSource` with `UseVector()`, which the container owns and disposes, and registers
+the Dapper type handler for `Vector`:
 
 ```csharp
-using Dapper;
-using Npgsql;
-using Pgvector.Dapper;
-
-var dataSourceBuilder = new NpgsqlDataSourceBuilder(connectionString);
-dataSourceBuilder.UseVector();                             // Pgvector package
-var dataSource = dataSourceBuilder.Build();
-
-SqlMapper.AddTypeHandler(new VectorTypeHandler());         // Pgvector.Dapper package
-
-services.AddDapperPipeline(new PostgreSqlDialect(dataSource));
+services.AddDapperPipelineWithPgvector(connectionString);
 ```
 
-DapperPipeline itself has no pgvector dependency — `Pgvector` and `Pgvector.Dapper` are yours to
-reference. Bind a vector in a hole with `Sql.Value`, and put one in a rowset like any other column:
+Bind a vector with `.SqlParam()`, and put one in a rowset like any other column:
 
 ```csharp
 using Pgvector;
@@ -973,7 +965,7 @@ builder.Append($"""
     SELECT id, body
     FROM   chunk
     WHERE  body_tsv @@ websearch_to_tsquery('english', {status.SqlParam()})
-    ORDER  BY embedding <=> {Sql.Value(queryVector)}
+    ORDER  BY embedding <=> {queryVector.SqlParam()}
     LIMIT  {limit}
     """);
 
@@ -986,8 +978,22 @@ var rows = builder.RowSet("c", chunks, map => {
 builder.Append($"INSERT INTO chunk (body, embedding) SELECT c.body, c.embedding FROM {rows}");
 ```
 
-Without the pgvector packages, a `float[]` cast in SQL also works for a single value:
-`{Sql.Value(floats)}::vector`. A rowset column cannot be a `float[]`; use `Vector`.
+Any other Npgsql type plugin works the same way without that package: build the data source
+yourself and hand it to the dialect. Build it once at startup; the dialect never disposes it. For a
+provider type the interpolation handler has no overload for, bind it with `Sql.Value(x)`.
+
+```csharp
+using Npgsql;
+
+var dataSourceBuilder = new NpgsqlDataSourceBuilder(connectionString);
+// dataSourceBuilder.UseNodaTime(); and so on
+var dataSource = dataSourceBuilder.Build();
+
+services.AddDapperPipeline(new PostgreSqlDialect(dataSource));
+```
+
+If the data source is already registered in the container, build the dialect from it:
+`services.AddDapperPipeline(sp => new PostgreSqlDialect(sp.GetRequiredService<NpgsqlDataSource>()))`.
 
 ## Debugging
 

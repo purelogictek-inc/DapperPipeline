@@ -1,7 +1,7 @@
 # Changelog
 
 Notable changes to DapperPipeline. Versions are the NuGet package versions
-(`PureLogicTek.DapperPipeline` and the three dialect satellites, released together).
+(`PureLogicTek.DapperPipeline` and its satellite packages, released together).
 
 ## 1.13.0
 
@@ -14,14 +14,32 @@ PostgreSQL 17 with pgvector 0.8.7 unless marked otherwise.
 registered on its builder (pgvector, PostGIS, NodaTime) are active. The dialect never disposes it.
 The connection-string constructor is unchanged.
 
+### ✨ New — `PureLogicTek.DapperPipeline.PostgreSql.Pgvector` package
+
+A fifth package, for pgvector. One line registers an `NpgsqlDataSource` with `UseVector()`, owned and
+disposed by the container, and the Dapper type handler for `Vector`:
+
+```csharp
+services.AddDapperPipelineWithPgvector(connectionString);
+```
+
+`vector.SqlParam()` then binds a vector the way `x.SqlParam()` binds a string, named from the
+variable (`@p001_QueryVector`). A bare vector in a hole is still a compile error. The package depends
+on `Pgvector` 0.3.2 and `Pgvector.Dapper` 0.3.1 (both MIT); no other package depends on pgvector.
+
+### ✨ New — `AddDapperPipeline(sp => dialect)`
+
+Builds the dialect from the container, for a dialect that needs a registered service such as an
+`NpgsqlDataSource`.
+
 ### ✨ New — `Sql.Value(x)` binds a value of any type
 
 For types the interpolation handler has no overload for — a pgvector `Vector`, an array. The value
 is always bound as a parameter, never written into the SQL, so the compile-time guarantee is
 unchanged: a bare object in a hole is still a compile error.
 
-`Sql.Value(vector)` needs a Dapper type handler (`Pgvector.Dapper`'s `VectorTypeHandler`); without
-one Dapper refuses the parameter. A `Vector` column in a `RowSet` needs no handler and no renderer
+`Sql.Value(vector)` needs a Dapper type handler (`Pgvector.Dapper`'s `VectorTypeHandler`, which the
+Pgvector package registers); without one Dapper refuses the parameter. A `Vector` column in a `RowSet` needs no handler and no renderer
 change — a 500-row insert of 1,024-dimension vectors goes through `unnest` in one round trip.
 No DapperPipeline package depends on pgvector.
 

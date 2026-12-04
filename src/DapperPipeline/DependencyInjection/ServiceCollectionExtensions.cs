@@ -35,6 +35,20 @@ public static class ServiceCollectionExtensions
     }
 
     /// <summary>
+    /// Registers the DapperPipeline core services with a dialect built from the container — for a
+    /// dialect that needs a registered service, such as an <c>NpgsqlDataSource</c>.
+    /// </summary>
+    public static IServiceCollection AddDapperPipeline(
+        this IServiceCollection services,
+        Func<IServiceProvider, IDatabaseDialect> dialectFactory)
+    {
+        ArgumentNullException.ThrowIfNull(dialectFactory);
+        services.AddSingleton(dialectFactory);
+        RegisterCore(services);
+        return services;
+    }
+
+    /// <summary>
     /// Registers the DapperPipeline core services, resolving the dialect from the container.
     /// </summary>
     public static IServiceCollection AddDapperPipeline<TDialect>(this IServiceCollection services)

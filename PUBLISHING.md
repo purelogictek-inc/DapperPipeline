@@ -15,6 +15,7 @@ package adds exactly one.
 | `PureLogicTek.DapperPipeline.SqlServer` | `DapperPipeline.SqlServer` | `Microsoft.Data.SqlClient` |
 | `PureLogicTek.DapperPipeline.Sqlite` | `DapperPipeline.Sqlite` | `Microsoft.Data.Sqlite` (+ patched `SQLitePCLRaw`) |
 | `PureLogicTek.DapperPipeline.PostgreSql` | `DapperPipeline.PostgreSql` | `Npgsql` |
+| `PureLogicTek.DapperPipeline.PostgreSql.Pgvector` | `DapperPipeline.PostgreSql.Pgvector` | `.PostgreSql` + `Pgvector`, `Pgvector.Dapper` |
 
 > **PackageId ≠ assembly/namespace.** The NuGet IDs are prefixed `PureLogicTek.` because the
 > `Dapper` prefix is a *reserved namespace* (see [Gotchas](#gotchas--lessons-learned)). The
@@ -25,7 +26,7 @@ package adds exactly one.
 
 ## Releasing a new version
 
-Version is single-sourced in `Directory.Build.props` (`<Version>`), shared by all four packages.
+Version is single-sourced in `Directory.Build.props` (`<Version>`), shared by all five packages.
 
 ```bash
 # 1. Bump the version
@@ -43,9 +44,9 @@ git push origin main --tags
 The `v*` tag triggers `.github/workflows/publish.yml`, which:
 1. validates the tag (`v1.0.3`) matches `Directory.Build.props` (`1.0.3`) — mismatches fail the run;
 2. builds + tests the solution;
-3. packs all four packages;
+3. packs all five packages;
 4. authenticates to nuget.org via **OIDC trusted publishing** (no API key);
-5. pushes all four `.nupkg` + `.snupkg`.
+5. pushes all five `.nupkg` + `.snupkg`.
 
 New packages appear on nuget.org a few minutes later (validation + indexing).
 
@@ -63,7 +64,7 @@ New packages appear on nuget.org a few minutes later (validation + indexing).
   - Package Owner: `PureLogicTek`
   - Repository Owner: `purelogictek-inc` · Repository: `DapperPipeline`
   - Workflow File: `publish.yml` · Environment: `release`
-- The policy is **owner-scoped**, so it covers all four package IDs automatically, including
+- The policy is **owner-scoped**, so it covers all five package IDs automatically, including
   creating new ones on first publish.
 
 **On GitHub** (repo Settings → Environments):
@@ -82,7 +83,7 @@ New packages appear on nuget.org a few minutes later (validation + indexing).
   ```
   or watch the package pages:
   - https://www.nuget.org/packages/PureLogicTek.DapperPipeline
-  - `…SqlServer` · `…Sqlite` · `…PostgreSql`
+  - `…SqlServer` · `…Sqlite` · `…PostgreSql` · `…PostgreSql.Pgvector`
 - **Timing:** first-time IDs can take 5–15 min to index; search can lag 30–60 min. A successful
   `Created` in the push step is the authoritative "it worked" signal.
 

@@ -12,7 +12,7 @@
   <PropertyGroup Label="Packaging">
     <Version>1.13.0</Version>
     <PackageReleaseNotes>
-New: PostgreSqlDialect takes an NpgsqlDataSource, so Npgsql type plugins such as pgvector are active. Sql.Value(x) binds a value of any type as a parameter -- a pgvector Vector, an array. A Vector column works in a RowSet as it is.
+New: PureLogicTek.DapperPipeline.PostgreSql.Pgvector -- services.AddDapperPipelineWithPgvector(connectionString) sets up pgvector in one line, and vector.SqlParam() binds a vector. PostgreSqlDialect takes an NpgsqlDataSource, so Npgsql type plugins are active, and AddDapperPipeline(sp => dialect) builds a dialect from the container. Sql.Value(x) binds a value of any type as a parameter -- a pgvector Vector, an array. A Vector column works in a RowSet as it is.
 
 Fixes: on PostgreSQL, "tsv @@to_tsquery(...)" written without a space threw "Unknown parameter". The scanner now also skips dollar-quoted strings and block comments that span lines.
 

@@ -7,6 +7,7 @@
     <Project Path="src/DapperPipeline.SqlServer/DapperPipeline.SqlServer.csproj" />
     <Project Path="src/DapperPipeline.Sqlite/DapperPipeline.Sqlite.csproj" />
     <Project Path="src/DapperPipeline.PostgreSql/DapperPipeline.PostgreSql.csproj" />
+    <Project Path="src/DapperPipeline.PostgreSql.Pgvector/DapperPipeline.PostgreSql.Pgvector.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/DapperPipeline.Sample/DapperPipeline.Sample.csproj" />

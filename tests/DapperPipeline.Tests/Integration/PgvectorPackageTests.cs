@@ -1,0 +1,163 @@
+using DapperPipeline.Abstractions;
+using DapperPipeline.Commands;
+using DapperPipeline.Debugging;
+using DapperPipeline.Dialects.PostgreSql;
+using DapperPipeline.QueryBuilding;
+using DapperPipeline.Tests.Documentation;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using Pgvector;
+
+namespace DapperPipeline.Tests.Integration;
+
+/// <summary>The PureLogicTek.DapperPipeline.PostgreSql.Pgvector package.</summary>
+public sealed class PgvectorPackageTests : IDisposable
+{
+    private const string SkipReason = "PostgreSQL with pgvector not reachable — start the pgvector container";
+
+    private readonly string _schema = $"dp_{Guid.NewGuid():N}"[..12];
+    private readonly bool _available = Db.PgvectorAvailable;
+
+    public PgvectorPackageTests()
+    {
+        if (!_available) return;
+        using var conn = new NpgsqlConnection(Db.PostgresConnection);
+        conn.Open();
+        Db.Exec(conn, $"""
+            CREATE SCHEMA {_schema};
+            CREATE TABLE {_schema}.chunk (id bigint PRIMARY KEY, body text NOT NULL, embedding vector(3) NOT NULL);
+            """);
+    }
+
+    public void Dispose()
+    {
+        if (!_available) return;
+        using var conn = new NpgsqlConnection(Db.PostgresConnection);
+        conn.Open();
+        Db.Exec(conn, $"DROP SCHEMA IF EXISTS {_schema} CASCADE;");
+    }
+
+    private sealed class TestCommand : BaseQueryCommand
+    {
+        public Action<IQueryBuilder> OnBuild { get; set; } = _ => { };
+        public Action<IDapperResultProcessor> OnProcess { get; set; } = _ => { };
+        public override void Build(IQueryBuilder builder, IPipelineState state) => OnBuild(builder);
+        public override void Process(IDapperResultProcessor processor) => OnProcess(processor);
+    }
+
+    private sealed class Hit
+    {
+        public long Id { get; set; }
+        public Vector? Embedding { get; set; }
+    }
+
+    private static ServiceProvider Provider() =>
+        new ServiceCollection()
+            .AddDapperPipelineWithPgvector(Db.PostgresConnection)
+            .AddTransient<TestCommand>()
+            .BuildServiceProvider();
+
+    private static Task Run(ServiceProvider sp, Action<IQueryBuilder> build, Action<IDapperResultProcessor>? process = null) =>
+        sp.GetRequiredService<IDapperPipeline>()
+            .ResolveAndRegister<TestCommand>(c => { c.OnBuild = build; if (process is not null) c.OnProcess = process; })
+            .RunAsync(CancellationToken.None);
+
+    [SkippableFact]
+    public async Task One_line_setup_inserts_and_searches_vectors()
+    {
+        Skip.IfNot(_available, SkipReason);
+        await using var sp = Provider();
+
+        var chunks = new[]
+        {
+            (Id: 1L, Body: "near", Embedding: new Vector(new float[] { 1, 0, 0 })),
+            (Id: 2L, Body: "far", Embedding: new Vector(new float[] { 0, 1, 0 })),
+        };
+        await Run(sp, b =>
+        {
+            var rows = b.RowSet("c", chunks, map =>
+            {
+                map.Column("id", x => x.Id);
+                map.Column("body", x => x.Body);
+                map.Column("embedding", x => x.Embedding);
+            });
+            b.Append($"INSERT INTO {_schema.SqlIdentifier()}.chunk SELECT c.id, c.body, c.embedding FROM {rows}");
+        });
+
+        var queryVector = new Vector(new float[] { 0.9f, 0.1f, 0 });
+        var limit = 1;
+        List<Hit> hits = [];
+        await Run(sp,
+            b => b.Append($"""
+                SELECT id, embedding FROM {_schema.SqlIdentifier()}.chunk
+                ORDER BY embedding <=> {queryVector.SqlParam()} LIMIT {limit}
+                """),
+            p => p.Read<Hit>(rows => hits = rows.ToList()));
+
+        var hit = Assert.Single(hits);
+        Assert.Equal(1L, hit.Id);
+        Assert.Equal(new float[] { 1, 0, 0 }, hit.Embedding!.ToArray());
+    }
+
+    [SkippableFact]
+    public async Task The_container_owns_the_data_source_and_disposes_it()
+    {
+        Skip.IfNot(_available, SkipReason);
+
+        NpgsqlDataSource dataSource;
+        await using (var sp = Provider())
+        {
+            sp.GetRequiredService<IDapperPipeline>();
+            dataSource = sp.GetRequiredService<NpgsqlDataSource>();
+            await using var conn = await dataSource.OpenConnectionAsync();
+        }
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await dataSource.OpenConnectionAsync());
+    }
+
+    [Fact]
+    public void Configure_runs_against_the_data_source_builder()
+    {
+        var called = false;
+        using var sp = new ServiceCollection()
+            .AddDapperPipelineWithPgvector("Host=localhost", b => called = b is not null)
+            .BuildServiceProvider();
+
+        sp.GetRequiredService<IDatabaseDialect>();
+        Assert.True(called);
+    }
+
+    [Fact]
+    public void SqlParam_names_the_parameter_from_the_variable()
+    {
+        var qb = new QueryBuilder(new PostgreSqlParameterScanner(), PostgreSqlRowSetRenderer.Instance, InlineDebugRenderer.Instance);
+        qb.BeginCommandScope(1);
+        var queryVector = new Vector(new float[] { 1, 2, 3 });
+
+        qb.Append($"ORDER BY embedding <=> {queryVector.SqlParam()}");
+
+        Assert.Equal("ORDER BY embedding <=> @p001_QueryVector", qb.Sql);
+        Assert.Same(queryVector, Assert.Single((IDictionary<string, object?>)qb.Parameters).Value);
+    }
+
+    [Fact]
+    public void A_bare_vector_in_a_hole_still_does_not_compile_with_the_package_referenced()
+    {
+        var errors = ReadmeCompilationTests.Compile(
+            """
+            var queryVector = new Pgvector.Vector(new float[] { 1, 2, 3 });
+            builder.Append($"ORDER BY embedding <=> {queryVector}");
+            """);
+
+        Assert.Contains(errors, e => e.Id == "CS0619");
+    }
+
+    [Fact]
+    public void SqlParam_on_a_vector_compiles_in_both_handlers()
+        => Assert.Empty(ReadmeCompilationTests.Compile(
+            """
+            var queryVector = new Pgvector.Vector(new float[] { 1, 2, 3 });
+            builder.Append($"ORDER BY embedding <=> {queryVector.SqlParam()}");
+            var where = builder.Where(w => w.Append($"embedding = {queryVector.SqlParam()}"));
+            """));
+}

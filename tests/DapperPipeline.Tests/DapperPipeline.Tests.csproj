@@ -15,8 +15,6 @@
     <PackageReference Include="Xunit.SkippableFact" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="NSubstitute" />
-    <PackageReference Include="Pgvector" />
-    <PackageReference Include="Pgvector.Dapper" />
   </ItemGroup>
 
   <ItemGroup>
@@ -28,6 +26,7 @@
     <ProjectReference Include="..\..\src\DapperPipeline.SqlServer\DapperPipeline.SqlServer.csproj" />
     <ProjectReference Include="..\..\src\DapperPipeline.Sqlite\DapperPipeline.Sqlite.csproj" />
     <ProjectReference Include="..\..\src\DapperPipeline.PostgreSql\DapperPipeline.PostgreSql.csproj" />
+    <ProjectReference Include="..\..\src\DapperPipeline.PostgreSql.Pgvector\DapperPipeline.PostgreSql.Pgvector.csproj" />
   </ItemGroup>
 
 </Project>
