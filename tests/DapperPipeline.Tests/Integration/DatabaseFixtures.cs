@@ -52,6 +52,25 @@ internal static class Db
 
     public static bool PostgresAvailable => CanConnect(() => new NpgsqlConnection(PostgresConnection));
 
+    /// <summary>Is the pgvector extension installed, or installable? Plain PostgreSQL images lack it.</summary>
+    public static bool PgvectorAvailable => _pgvectorReady.Value;
+
+    private static readonly Lazy<bool> _pgvectorReady = new(() =>
+    {
+        if (!PostgresAvailable) return false;
+        try
+        {
+            using var conn = new NpgsqlConnection(PostgresConnection);
+            conn.Open();
+            Exec(conn, "CREATE EXTENSION IF NOT EXISTS vector;");
+            return true;
+        }
+        catch (PostgresException)
+        {
+            return false;
+        }
+    });
+
     /// <summary>
     /// SQL Server ships with no application database, so create it on first use.
     /// </summary>

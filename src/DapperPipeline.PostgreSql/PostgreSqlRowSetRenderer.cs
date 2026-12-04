@@ -61,6 +61,12 @@ internal sealed class PostgreSqlRowSetRenderer : IRowSetRenderer
     /// </summary>
     private static Array ToTypedArray(RowSetColumn column)
     {
+        // An array of arrays is jagged, which Npgsql cannot bind.
+        if (column.ClrType.IsArray && column.ClrType != typeof(byte[]))
+            throw new InvalidOperationException(
+                $"Rowset column '{column.Name}' is {column.ClrType.Name}, and PostgreSQL cannot bind an array of arrays. " +
+                "Use a provider type for the column (Pgvector.Vector for a vector), or a string column cast in the SELECT.");
+
         var array = Array.CreateInstance(column.ClrType, column.Values.Count);
         for (var i = 0; i < column.Values.Count; i++)
             array.SetValue(column.Values[i], i);

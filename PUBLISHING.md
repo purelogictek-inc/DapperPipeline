@@ -93,7 +93,7 @@ as **skipped**, never as passed.
 
 ```bash
 docker run -d --name dp-postgres -e POSTGRES_PASSWORD=VeryStr0ngP@ssw0rd \
-  -e POSTGRES_DB=dapperpipeline -p 5433:5432 postgres:17
+  -e POSTGRES_DB=dapperpipeline -p 5433:5432 pgvector/pgvector:pg17
 
 docker run -d --name dp-sqlserver -e ACCEPT_EULA=Y \
   -e MSSQL_SA_PASSWORD=VeryStr0ngP@ssw0rd -p 1433:1433 \
