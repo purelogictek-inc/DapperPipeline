@@ -14,7 +14,8 @@ namespace DapperPipeline.Dialects.PostgreSql;
 /// </summary>
 public sealed class PostgreSqlDialect : IDatabaseDialect
 {
-    private readonly string _connectionString;
+    private readonly string? _connectionString;
+    private readonly NpgsqlDataSource? _dataSource;
     private readonly PostgreSqlParameterScanner _scanner = new();
 
     /// <inheritdoc cref="PostgreSqlDialect"/>
@@ -24,8 +25,20 @@ public sealed class PostgreSqlDialect : IDatabaseDialect
         _connectionString = connectionString;
     }
 
+    /// <summary>
+    /// Opens connections from <paramref name="dataSource"/>, so type plugins registered on its
+    /// builder (pgvector, PostGIS, NodaTime, …) are active.
+    /// </summary>
+    /// <remarks>The dialect does not own the data source and never disposes it.</remarks>
+    public PostgreSqlDialect(NpgsqlDataSource dataSource)
+    {
+        ArgumentNullException.ThrowIfNull(dataSource);
+        _dataSource = dataSource;
+    }
+
     /// <inheritdoc />
-    public DbConnection CreateConnection() => new NpgsqlConnection(_connectionString);
+    public DbConnection CreateConnection() =>
+        _dataSource?.CreateConnection() ?? new NpgsqlConnection(_connectionString);
 
     /// <inheritdoc />
     public IParameterScanner Scanner => _scanner;
