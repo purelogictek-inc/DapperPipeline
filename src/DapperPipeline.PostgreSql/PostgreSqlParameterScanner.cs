@@ -14,7 +14,11 @@ internal sealed partial class PostgreSqlParameterScanner : IParameterScanner
     // No DECLARE @Var TABLE equivalent exists in PostgreSQL.
     private static readonly Regex TokenPattern = MyRegex();
 
-    [GeneratedRegex(@"'[^']*'|--[^\r\n]*|/\*.*?\*/|(@\w+)", RegexOptions.Compiled)]
+    // Skipped, in order: quoted string, line comment, block comment, dollar-quoted string
+    // ($$...$$ or $tag$...$tag$), and the @@ operator. What is left is group 1, a parameter.
+    [GeneratedRegex(
+        @"'[^']*'|--[^\r\n]*|/\*.*?\*/|(?<![\w$])\$(?<tag>[A-Za-z_]\w*|)\$.*?\$\k<tag>\$|@@|(@\w+)",
+        RegexOptions.Compiled | RegexOptions.Singleline)]
     private static partial Regex MyRegex();
 
     /// <inheritdoc />
