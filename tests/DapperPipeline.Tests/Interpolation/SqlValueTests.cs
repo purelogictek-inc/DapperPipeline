@@ -51,6 +51,16 @@ public sealed class SqlValueTests
     }
 
     [Fact]
+    public void Value_of_an_inline_expression_still_gets_a_valid_parameter_name()
+    {
+        var qb = NewBuilder();
+
+        qb.Append($"SELECT {Sql.Value(new Embedding([1f]))}");
+
+        Assert.Matches(@"^@p001_\w+$", Assert.Single(Params(qb)).Key);
+    }
+
+    [Fact]
     public void Value_of_a_string_is_bound_never_inlined()
     {
         var qb = NewBuilder();

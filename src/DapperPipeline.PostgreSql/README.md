@@ -15,7 +15,7 @@ services.AddDapperPipeline(new PostgreSqlDialect(dataSource));
 
 Provides `PostgreSqlDialect` (backed by `Npgsql`):
 
-- `@Word` named-parameter scanning (Npgsql named mode); `@@`, `@>`, `<@` and dollar-quoted strings are left alone
+- `@Word` named-parameter scanning (Npgsql named mode); the `@@` operator and dollar-quoted strings are left alone
 - Retry on transient errors via `NpgsqlException.IsTransient`
 
 `ExtractErrorCode` returns the **SQLSTATE** (`23505` unique violation, `40P01` deadlock). Map it with

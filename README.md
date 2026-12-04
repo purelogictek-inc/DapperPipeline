@@ -151,15 +151,15 @@ services.AddDapperPipeline(new SqlServerDialect(connectionString));
 // PostgreSQL
 services.AddDapperPipeline(new PostgreSqlDialect(connectionString));
 
-// PostgreSQL through an NpgsqlDataSource — see "PostgreSQL: data sources and pgvector"
-// services.AddDapperPipeline(new PostgreSqlDialect(dataSource));
-
 // SQLite
 services.AddDapperPipeline(new SqliteDialect(connectionString));
 
 // Custom database — implement IDatabaseDialect
 services.AddDapperPipeline(new MyDialect(connectionString));
 ```
+
+`PostgreSqlDialect` also takes an `NpgsqlDataSource` — see
+[PostgreSQL: data sources and pgvector](#postgresql-data-sources-and-pgvector).
 
 Logging is optional. The pipeline logs through `ILogger<T>` if your app provides one (any web host
 does), and falls back to a no-op logger if not — so `AddDapperPipeline` works in a bare
@@ -987,7 +987,7 @@ builder.Append($"INSERT INTO chunk (body, embedding) SELECT c.body, c.embedding 
 ```
 
 Without the pgvector packages, a `float[]` cast in SQL also works for a single value:
-`{Sql.Value(floats)}::vector`. A rowset column cannot be an array type; use `Vector`.
+`{Sql.Value(floats)}::vector`. A rowset column cannot be a `float[]`; use `Vector`.
 
 ## Debugging
 

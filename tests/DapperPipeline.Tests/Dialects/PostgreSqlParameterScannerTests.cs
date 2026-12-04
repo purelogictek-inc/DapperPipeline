@@ -48,6 +48,14 @@ public sealed class PostgreSqlParameterScannerTests
         Assert.Equal("WHERE tsv @@to_tsquery(@p002_Q)", result);
     }
 
+    [Fact]
+    public void LessThanAParameter_WithoutSpaces_IsStillAParameter()
+    {
+        // "<@" is also the contained-by operator, but a known parameter name wins.
+        var scoped = new HashSet<string> { "Limit" };
+        Assert.Equal("WHERE n<@p002_Limit", Process("WHERE n<@Limit", scoped));
+    }
+
     // --- Text the scanner must skip ---
 
     [Theory]
