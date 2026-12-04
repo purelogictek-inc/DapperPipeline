@@ -69,6 +69,10 @@ public ref struct SqlInterpolatedHandler
     public void AppendFormatted<T>(BoundParam<T> bp)
         => _qb.BindShared(bp.Value, bp.Name);
 
+    /// <summary>Value-position: <c>Sql.Value(x)</c> binds a value of any type as a parameter.</summary>
+    public void AppendFormatted<T>(SqlValue<T> v, [CallerArgumentExpression(nameof(v))] string callerExpr = "")
+        => _qb.BindAndEmit(v.Value, callerExpr);
+
     /// <summary>Value-position: primitive bound as parameter.</summary>
     public void AppendFormatted(int v,            [CallerArgumentExpression(nameof(v))] string callerExpr = "") => _qb.BindAndEmit(v, callerExpr);
     /// <inheritdoc cref="AppendFormatted(int, string)" />
@@ -145,7 +149,8 @@ public ref struct SqlInterpolatedHandler
     /// <summary>Never call this. It exists so an untyped value fails to compile with a useful message.</summary>
     [Obsolete(
         "An untyped object cannot go in a SQL interpolation hole. Pass a primitive (int, Guid, " +
-        "DateTime, ...), a typed ISqlBindable wrapper, or Sql.Text(x) for a string value.",
+        "DateTime, ...), a typed ISqlBindable wrapper, x.SqlParam() for a string value, or Sql.Value(x) " +
+        "to bind a provider type such as a vector.",
         error: true)]
     public void AppendFormatted(object value) => throw new NotSupportedException();
 }

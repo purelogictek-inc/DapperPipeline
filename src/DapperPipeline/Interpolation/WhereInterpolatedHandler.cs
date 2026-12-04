@@ -73,6 +73,10 @@ public ref struct WhereInterpolatedHandler
     /// <summary>Pipeline-bound named parameter — emits the registered name directly.</summary>
     public void AppendFormatted<T>(BoundParam<T> bp) => _clause.Append(bp.Name);
 
+    /// <summary>Value position: <c>Sql.Value(x)</c> binds a value of any type as a parameter.</summary>
+    public void AppendFormatted<T>(SqlValue<T> v, [CallerArgumentExpression(nameof(v))] string callerExpr = "")
+        => _clause.Append(_where.BindClauseValue(v.Value, callerExpr));
+
     // Primitives — bound as parameters, named from the caller expression.
     /// <summary>Value position: primitive bound as a parameter.</summary>
     public void AppendFormatted(int v, [CallerArgumentExpression(nameof(v))] string e = "") => Bind(v, e);
@@ -142,7 +146,8 @@ public ref struct WhereInterpolatedHandler
     /// <summary>Never call this. It exists so an untyped value fails to compile with a useful message.</summary>
     [Obsolete(
         "An untyped object cannot go in a WHERE interpolation hole. Pass a primitive (int, Guid, " +
-        "DateTime, ...), a typed ISqlBindable wrapper, or Sql.Text(x) for a string value.",
+        "DateTime, ...), a typed ISqlBindable wrapper, x.SqlParam() for a string value, or Sql.Value(x) " +
+        "to bind a provider type such as a vector.",
         error: true)]
     public void AppendFormatted(object value) => throw new NotSupportedException();
 }
