@@ -6,7 +6,7 @@
     <AssemblyName>DapperPipeline.PostgreSql.Pgvector</AssemblyName>
     <!-- NuGet -->
     <PackageId>PureLogicTek.DapperPipeline.PostgreSql.Pgvector</PackageId>
-    <Description>pgvector support for the DapperPipeline PostgreSQL dialect. One-line setup of the data source and Dapper type handler, and vector.SqlParam() for binding a vector in an interpolation hole.</Description>
+    <Description>pgvector support for the DapperPipeline PostgreSQL dialect. One-line setup of the data source, binary vector sending and the Dapper type handlers, including reading a vector column into float[].</Description>
     <PackageTags>dapper;sql;postgresql;postgres;npgsql;pgvector;vector;embeddings;pipeline</PackageTags>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
@@ -18,7 +18,6 @@
   <ItemGroup>
     <ProjectReference Include="../DapperPipeline.PostgreSql/DapperPipeline.PostgreSql.csproj" />
     <PackageReference Include="Pgvector" />
-    <PackageReference Include="Pgvector.Dapper" />
   </ItemGroup>
 
 </Project>

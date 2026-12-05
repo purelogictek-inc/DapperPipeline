@@ -12,7 +12,8 @@ using Utilities;
 internal sealed partial class QueryBuilder(
     IParameterScanner scanner,
     IRowSetRenderer rowSetRenderer,
-    ISqlDebugRenderer debugRenderer)
+    ISqlDebugRenderer debugRenderer,
+    IVectorBinder? vectorBinder = null)
     : Pipeline.IQueryBuilderInternal
 {
     private int _indents;
@@ -134,6 +135,19 @@ internal sealed partial class QueryBuilder(
 
     public void BindAndEmit(object? value, string callerExpr)
         => _fullSql.Append(BindValue(value, callerExpr));
+
+    public void BindVectorAndEmit(VectorValue vector, string callerExpr)
+        => _fullSql.Append(BindVector(vector, callerExpr));
+
+    internal string BindVector(VectorValue vector, string callerExpr)
+    {
+        var binder = RequireVectorBinder();
+        return binder.Reference(BindValue(binder.ToParameter(vector), callerExpr));
+    }
+
+    private IVectorBinder RequireVectorBinder() => vectorBinder ?? throw new InvalidOperationException(
+        "This database's dialect has no vector type, so a value made with AsVector() cannot be sent to it. " +
+        "Vectors are supported by PostgreSqlDialect.");
 
     /// <summary>
     /// Binds a value and returns the parameter name, <em>without</em> writing to the SQL buffer.

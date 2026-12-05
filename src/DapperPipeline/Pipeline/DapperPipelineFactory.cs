@@ -37,7 +37,7 @@ internal sealed class DapperPipelineFactory(IServiceProvider services) : IDapper
 
         return new DapperPipeline<TDatabase>(
             services,
-            new QueryBuilder(dialect.Scanner, dialect.RowSetRenderer, dialect.DebugRenderer),
+            new QueryBuilder(dialect.Scanner, dialect.RowSetRenderer, dialect.DebugRenderer, dialect.VectorBinder),
             services.GetRequiredService<IDapperResultProcessor>(),
             dialect,
             services.GetServices<IErrorMapper>(),

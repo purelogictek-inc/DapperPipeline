@@ -11,24 +11,28 @@ dotnet add package PureLogicTek.DapperPipeline.PostgreSql.Pgvector
 services.AddDapperPipelineWithPgvector(connectionString);
 ```
 
-That registers an `NpgsqlDataSource` with `UseVector()` (owned by the container) and the Dapper type
-handler for `Vector`. Then bind a vector with `.SqlParam()`, and use one in a rowset like any column:
+That registers an `NpgsqlDataSource` with `UseVector()` (owned by the container), switches the dialect
+to send vectors as pgvector's binary type, and registers Dapper type handlers. Mark a `float[]` or
+`ReadOnlyMemory<float>` with `AsVector()`, in a hole or a rowset column:
 
 ```csharp
 builder.Append($"""
     SELECT id, body
     FROM   chunk
     WHERE  tenant_id = {tenantId}
-    ORDER  BY embedding <=> {queryVector.SqlParam()}
+    ORDER  BY embedding <=> {queryVector.AsVector()}
     LIMIT  {limit}
     """);
 
 var rows = builder.RowSet("c", chunks, map => {
     map.Column("body",      x => x.Body);
-    map.Column("embedding", x => x.Embedding);   // Pgvector.Vector
+    map.Column("embedding", x => x.Embedding.AsVector());   // float[] or ReadOnlyMemory<float>
 });
 builder.Append($"INSERT INTO chunk (body, embedding) SELECT c.body, c.embedding FROM {rows}");
 ```
+
+A vector column reads straight into a `float[]`, `ReadOnlyMemory<float>` or pgvector `Vector`
+property. `Vector`, `HalfVector` and `SparseVector` bind with `Sql.Value(x)`.
 
 For more than one database or role, register each under a marker type and ask for
 `IDapperPipeline<AppDb>`:
@@ -38,7 +42,6 @@ services.AddDapperPipelineWithPgvector<AppDb>(appConnectionString);
 services.AddDapperPipelineWithPgvector<WorkerDb>(workerConnectionString);
 ```
 
-Already building your own data source? Call `PgvectorServiceCollectionExtensions.UsePgvectorTypeHandlers()`
-once, call `UseVector()` on your builder, and pass the data source to `new PostgreSqlDialect(dataSource)`.
-
-See the [main DapperPipeline README](https://github.com/purelogictek-inc/DapperPipeline) for full usage.
+`AsVector()` also works on PostgreSQL without this package, more slowly for bulk inserts, and reading a
+vector column then needs `embedding::real[]`. See the
+[main DapperPipeline README](https://github.com/purelogictek-inc/DapperPipeline) for full usage.

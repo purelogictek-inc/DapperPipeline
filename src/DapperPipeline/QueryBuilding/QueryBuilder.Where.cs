@@ -37,6 +37,10 @@ internal sealed partial class QueryBuilder
         public string BindClauseValue(object? value, string callerExpr) =>
             _owner.BindValue(value, callerExpr);
 
+        /// <inheritdoc />
+        public string BindClauseVector(VectorValue vector, string callerExpr) =>
+            _owner.BindVector(vector, callerExpr);
+
         internal WhereClauseBuilder(QueryBuilder owner, int indents, IWhereBuilder source, bool upCase = false)
             : this(owner, indents, upCase)
         {

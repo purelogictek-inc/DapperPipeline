@@ -15,7 +15,7 @@ package adds exactly one.
 | `PureLogicTek.DapperPipeline.SqlServer` | `DapperPipeline.SqlServer` | `Microsoft.Data.SqlClient` |
 | `PureLogicTek.DapperPipeline.Sqlite` | `DapperPipeline.Sqlite` | `Microsoft.Data.Sqlite` (+ patched `SQLitePCLRaw`) |
 | `PureLogicTek.DapperPipeline.PostgreSql` | `DapperPipeline.PostgreSql` | `Npgsql` |
-| `PureLogicTek.DapperPipeline.PostgreSql.Pgvector` | `DapperPipeline.PostgreSql.Pgvector` | `.PostgreSql` + `Pgvector`, `Pgvector.Dapper` |
+| `PureLogicTek.DapperPipeline.PostgreSql.Pgvector` | `DapperPipeline.PostgreSql.Pgvector` | `.PostgreSql` + `Pgvector` |
 
 > **PackageId ≠ assembly/namespace.** The NuGet IDs are prefixed `PureLogicTek.` because the
 > `Dapper` prefix is a *reserved namespace* (see [Gotchas](#gotchas--lessons-learned)). The

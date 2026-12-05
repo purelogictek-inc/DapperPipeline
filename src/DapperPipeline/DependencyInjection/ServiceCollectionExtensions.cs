@@ -208,7 +208,11 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<ISqlDebugRenderer>(sp =>
             sp.GetRequiredService<IDatabaseDialect>().DebugRenderer);
 
-        services.AddTransient<IQueryBuilderInternal, QueryBuilder>();
+        services.AddTransient<IQueryBuilderInternal>(sp => new QueryBuilder(
+            sp.GetRequiredService<IParameterScanner>(),
+            sp.GetRequiredService<IRowSetRenderer>(),
+            sp.GetRequiredService<ISqlDebugRenderer>(),
+            sp.GetRequiredService<IDatabaseDialect>().VectorBinder));
         services.AddTransient<IQueryBuilder>(sp => sp.GetRequiredService<IQueryBuilderInternal>());
         services.Add(new ServiceDescriptor(typeof(IDapperPipeline), typeof(Pipeline.DapperPipeline), lifetime));
         RegisterShared(services);

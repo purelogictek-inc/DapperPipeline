@@ -17,6 +17,8 @@ public sealed class PostgreSqlDialect : IDatabaseDialect
     private readonly string? _connectionString;
     private readonly NpgsqlDataSource? _dataSource;
     private readonly PostgreSqlParameterScanner _scanner = new();
+    private PostgreSqlVectorBinder? _vectorBinder;
+    private PostgreSqlRowSetRenderer? _rowSetRenderer;
 
     /// <inheritdoc cref="PostgreSqlDialect"/>
     public PostgreSqlDialect(string connectionString)
@@ -74,7 +76,18 @@ public sealed class PostgreSqlDialect : IDatabaseDialect
     /// Renders rowsets as <c>unnest(@a, @b)</c> — one array parameter per column, so row count
     /// never consumes the parameter budget.
     /// </remarks>
-    public IRowSetRenderer RowSetRenderer => PostgreSqlRowSetRenderer.Instance;
+    public IRowSetRenderer RowSetRenderer =>
+        Pgvector is null ? PostgreSqlRowSetRenderer.Instance : _rowSetRenderer ??= new PostgreSqlRowSetRenderer(Pgvector);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A vector is sent as a binary <c>real[]</c> cast to <c>vector</c>, which needs no Npgsql plugin.
+    /// The Pgvector package switches this to pgvector's own binary type.
+    /// </remarks>
+    public IVectorBinder VectorBinder => _vectorBinder ??= new PostgreSqlVectorBinder(Pgvector);
+
+    /// <summary>Set by the Pgvector package, with <c>UseVector()</c> on the data source.</summary>
+    internal PgvectorEncoding? Pgvector { get; init; }
 
     /// <inheritdoc />
     public string PipelinePreamble => "";

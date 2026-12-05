@@ -7,7 +7,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using Pgvector;
-using Pgvector.Dapper;
 
 namespace DapperPipeline.Tests.Integration;
 
@@ -23,7 +22,7 @@ public sealed class PgvectorIntegrationTests : IDisposable
     private readonly bool _available = Db.PgvectorAvailable;
     private readonly NpgsqlDataSource? _dataSource;
 
-    static PgvectorIntegrationTests() => SqlMapper.AddTypeHandler(new VectorTypeHandler());
+    static PgvectorIntegrationTests() => PgvectorServiceCollectionExtensions.UsePgvectorTypeHandlers();
 
     public PgvectorIntegrationTests()
     {

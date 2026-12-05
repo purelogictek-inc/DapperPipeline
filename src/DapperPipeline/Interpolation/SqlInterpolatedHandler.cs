@@ -73,6 +73,10 @@ public ref struct SqlInterpolatedHandler
     public void AppendFormatted<T>(SqlValue<T> v, [CallerArgumentExpression(nameof(v))] string callerExpr = "")
         => _qb.BindAndEmit(v.Value, callerExpr);
 
+    /// <summary>Value position: a vector made with <c>AsVector()</c>, sent as the dialect sends one.</summary>
+    public void AppendFormatted(VectorValue v, [CallerArgumentExpression(nameof(v))] string callerExpr = "")
+        => _qb.BindVectorAndEmit(v, callerExpr);
+
     /// <summary>Value-position: primitive bound as parameter.</summary>
     public void AppendFormatted(int v,            [CallerArgumentExpression(nameof(v))] string callerExpr = "") => _qb.BindAndEmit(v, callerExpr);
     /// <inheritdoc cref="AppendFormatted(int, string)" />

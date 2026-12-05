@@ -38,6 +38,11 @@ public interface IWhereBuilder
     [EditorBrowsable(EditorBrowsableState.Never)]
     string BindClauseValue(object? value, string callerExpr);
 
+    /// <summary>Binds a vector as the dialect sends one and returns the reference for the clause.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    string BindClauseVector(VectorValue vector, string callerExpr) =>
+        throw new NotSupportedException($"{GetType().Name} does not support vectors.");
+
     /// <summary>Clears all clauses.</summary>
     IWhereBuilder Clear();
 

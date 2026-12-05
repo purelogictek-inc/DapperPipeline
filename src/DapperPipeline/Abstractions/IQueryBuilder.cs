@@ -53,6 +53,11 @@ public interface IQueryBuilder
     [EditorBrowsable(EditorBrowsableState.Never)]
     void BindAndEmit(object? value, string callerExpr);
 
+    /// <summary>Binds a vector as the dialect sends one, and appends the reference to the SQL.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    void BindVectorAndEmit(VectorValue vector, string callerExpr) =>
+        throw new NotSupportedException($"{GetType().Name} does not support vectors.");
+
     /// <summary>
     /// Binds a value under an explicit name (from a <c>BoundParam&lt;T&gt;</c> or
     /// <c>pipeline.Bind</c> registration) and appends the parameter reference to the SQL.

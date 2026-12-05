@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="DapperPipeline.Tests" />
+    <InternalsVisibleTo Include="DapperPipeline.PostgreSql.Pgvector" />
   </ItemGroup>
 
   <ItemGroup>

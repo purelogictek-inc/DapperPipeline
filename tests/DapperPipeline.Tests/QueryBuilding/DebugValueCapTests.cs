@@ -143,7 +143,7 @@ public sealed class DebugValueCapTests
         });
 
         Assert.Contains("'embedding'", ex.Message);
-        Assert.Contains("Pgvector.Vector", ex.Message);
+        Assert.Contains("AsVector()", ex.Message);
     }
 
     private sealed record BlobRow(long Id, byte[] Payload);

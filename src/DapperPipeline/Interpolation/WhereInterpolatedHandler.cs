@@ -77,6 +77,10 @@ public ref struct WhereInterpolatedHandler
     public void AppendFormatted<T>(SqlValue<T> v, [CallerArgumentExpression(nameof(v))] string callerExpr = "")
         => _clause.Append(_where.BindClauseValue(v.Value, callerExpr));
 
+    /// <summary>Value position: a vector made with <c>AsVector()</c>, sent as the dialect sends one.</summary>
+    public void AppendFormatted(VectorValue v, [CallerArgumentExpression(nameof(v))] string callerExpr = "")
+        => _clause.Append(_where.BindClauseVector(v, callerExpr));
+
     // Primitives — bound as parameters, named from the caller expression.
     /// <summary>Value position: primitive bound as a parameter.</summary>
     public void AppendFormatted(int v, [CallerArgumentExpression(nameof(v))] string e = "") => Bind(v, e);

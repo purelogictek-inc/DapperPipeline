@@ -36,6 +36,14 @@ internal sealed partial class QueryBuilder
     /// </summary>
     public void EmitRowSet(ISqlRowSet rowSet)
     {
+        foreach (var column in rowSet.Columns)
+        {
+            if (column.ClrType == typeof(VectorValue?))
+                throw new InvalidOperationException(
+                    $"Rowset column '{column.Name}' is a nullable vector. A vector column must have a value in every row.");
+            if (column.ClrType == typeof(VectorValue)) RequireVectorBinder();
+        }
+
         var sql = rowSetRenderer.Render(rowSet, new BindContext(this));
         _fullSql.Append(sql);
     }

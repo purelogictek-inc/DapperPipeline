@@ -153,4 +153,11 @@ public interface IDatabaseDialect
     /// <c>OPENJSON</c> or a TVP).
     /// </remarks>
     IRowSetRenderer RowSetRenderer => DapperPipeline.RowSets.ValuesRowSetRenderer.Instance;
+
+    /// <summary>How this engine sends a vector made with <c>AsVector()</c>.</summary>
+    /// <remarks>
+    /// Null (the default) means the engine has no vector type, and a vector in a hole or rowset fails
+    /// with a message saying so.
+    /// </remarks>
+    IVectorBinder? VectorBinder => null;
 }

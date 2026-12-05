@@ -15,7 +15,6 @@
     <PackageVersion Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.3" />
     <PackageVersion Include="Npgsql" Version="10.0.3" />
     <PackageVersion Include="Pgvector" Version="0.3.2" />
-    <PackageVersion Include="Pgvector.Dapper" Version="0.3.1" />
   </ItemGroup>
   <ItemGroup Label="Tests">
     <PackageVersion Include="Xunit.SkippableFact" Version="1.5.23" />

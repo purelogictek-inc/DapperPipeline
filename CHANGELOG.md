@@ -55,18 +55,30 @@ nothing is left waiting. A wrapper implementing the interface should forward it;
 registered on its builder (pgvector, PostGIS, NodaTime) are active. The dialect never disposes it.
 The connection-string constructor is unchanged.
 
+### ✨ New — `AsVector()` sends a `float[]` or `ReadOnlyMemory<float>` as a vector
+
+In a hole or a rowset column: `ORDER BY embedding <=> {queryVector.AsVector()}`. `ReadOnlyMemory<float>`
+is what AI SDKs return for an embedding. The dialect decides how it travels. PostgreSQL needs no extra
+package: a binary `real[]` cast to `vector`, and for a rowset one array of every row's components,
+sliced back into rows in SQL. SQL Server and SQLite refuse a vector with a message saying so. A bare
+`float[]` in a hole is still a compile error; `Sql.Value(floats)` sends an ordinary array.
+
 ### ✨ New — `PureLogicTek.DapperPipeline.PostgreSql.Pgvector` package
 
 A fifth package, for pgvector. One line registers an `NpgsqlDataSource` with `UseVector()`, owned and
-disposed by the container, and the Dapper type handler for `Vector`:
+disposed by the container, switches the dialect to send `AsVector()` values as pgvector's binary type,
+and registers Dapper type handlers:
 
 ```csharp
 services.AddDapperPipelineWithPgvector(connectionString);
 ```
 
-`vector.SqlParam()` then binds a vector the way `x.SqlParam()` binds a string, named from the
-variable (`@p001_QueryVector`). A bare vector in a hole is still a compile error. The package depends
-on `Pgvector` 0.3.2 and `Pgvector.Dapper` 0.3.1 (both MIT); no other package depends on pgvector.
+Bulk inserts are faster with it: 2,000 rows of 1,024 dimensions take 85 ms against 178 ms without
+(local server, median of 7). A vector column reads straight into a `float[]`, `ReadOnlyMemory<float>`
+or `Vector` property; without the package, select it as `embedding::real[]`. `Vector`, `HalfVector`
+and `SparseVector` bind with `Sql.Value(x)`, and `vector.SqlParam()` binds a `Vector` named from the
+variable. The handlers are the package's own; it depends on `Pgvector` 0.3.2 (MIT) only, and no other
+package depends on pgvector.
 
 ### ✨ New — `AddDapperPipeline(sp => dialect)`
 
@@ -79,10 +91,8 @@ For types the interpolation handler has no overload for — a pgvector `Vector`,
 is always bound as a parameter, never written into the SQL, so the compile-time guarantee is
 unchanged: a bare object in a hole is still a compile error.
 
-`Sql.Value(vector)` needs a Dapper type handler (`Pgvector.Dapper`'s `VectorTypeHandler`, which the
-Pgvector package registers); without one Dapper refuses the parameter. A `Vector` column in a `RowSet` needs no handler and no renderer
-change — a 500-row insert of 1,024-dimension vectors goes through `unnest` in one round trip.
-No DapperPipeline package depends on pgvector.
+A provider type still needs a Dapper type handler, or Dapper refuses the parameter; the Pgvector
+package registers them for pgvector's types.
 
 ### 🐞 Fixed — PostgreSQL: `tsv @@to_tsquery(...)` threw "Unknown parameter"
 

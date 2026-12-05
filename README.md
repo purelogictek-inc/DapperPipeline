@@ -138,7 +138,7 @@ implement `IDatabaseDialect`.
 | `PureLogicTek.DapperPipeline.SqlServer` | core + `Microsoft.Data.SqlClient` |
 | `PureLogicTek.DapperPipeline.Sqlite` | core + `Microsoft.Data.Sqlite` |
 | `PureLogicTek.DapperPipeline.PostgreSql` | core + `Npgsql` |
-| `PureLogicTek.DapperPipeline.PostgreSql.Pgvector` | PostgreSql + `Pgvector`, `Pgvector.Dapper` |
+| `PureLogicTek.DapperPipeline.PostgreSql.Pgvector` | PostgreSql + `Pgvector` |
 
 **Target frameworks:** net8.0, net9.0, net10.0
 
@@ -161,7 +161,7 @@ services.AddDapperPipeline(new MyDialect(connectionString));
 ```
 
 `PostgreSqlDialect` also takes an `NpgsqlDataSource` — see
-[PostgreSQL: data sources and pgvector](#postgresql-data-sources-and-pgvector).
+[Vectors and PostgreSQL data sources](#vectors-and-postgresql-data-sources).
 
 ### Lifetime, and more than one database
 
@@ -306,6 +306,7 @@ builder.Append($"WHERE Name = '{userInput}'");
 | `BoundParam<T>` (returned from `state.Bound<T>(name)`) | Emits the registered name (`@MyName`) directly |
 | `SqlText` (from `x.SqlParam()`) | Binds the string as a **parameter** — the safe door for string *values* |
 | `SqlValue<T>` (from `Sql.Value(x)`) | Binds a value of any type as a **parameter** — for provider types such as a pgvector `Vector` |
+| `VectorValue` (from `x.AsVector()`) | Binds a `float[]` or `ReadOnlyMemory<float>` as a **vector**, as the dialect sends one |
 | **bare `string`** | **Compile error** — use `x.SqlParam()` for a value, or `x.SqlIdentifier()` for a name |
 
 ### Identifier position — `x.SqlIdentifier()`
@@ -976,44 +977,76 @@ driver you use. To support any other database, reference the core `PureLogicTek.
 and implement `IDatabaseDialect` — the pipeline core uses `DbConnection` and `DbException` exclusively,
 with no SQL Server coupling.
 
-## PostgreSQL: data sources and pgvector
+## Vectors and PostgreSQL data sources
 
-For pgvector, add `PureLogicTek.DapperPipeline.PostgreSql.Pgvector` and register with one line. It
-builds an `NpgsqlDataSource` with `UseVector()`, which the container owns and disposes, and registers
-the Dapper type handler for `Vector`:
-
-```csharp
-services.AddDapperPipelineWithPgvector(connectionString);
-```
-
-Bind a vector with `.SqlParam()`, and put one in a rowset like any other column:
+Mark a `float[]` or `ReadOnlyMemory<float>` (what AI SDKs return for an embedding) with `AsVector()`,
+in a hole or a rowset column. On PostgreSQL that works with no extra package: the vector travels as a
+binary `real[]` cast to `vector`, and a rowset sends every row's vector in one array.
 
 ```csharp
-using Pgvector;
-
-var queryVector = new Vector(new float[] { 0.1f, 0.2f, 0.3f });
+float[] queryVector = [0.1f, 0.2f, 0.3f];
 var limit = 10;
 
 builder.Append($"""
     SELECT id, body
     FROM   chunk
     WHERE  body_tsv @@ websearch_to_tsquery('english', {status.SqlParam()})
-    ORDER  BY embedding <=> {queryVector.SqlParam()}
+    ORDER  BY embedding <=> {queryVector.AsVector()}
     LIMIT  {limit}
     """);
 
-var chunks = new List<(string Body, Vector Embedding)>();
+var chunks = new List<(string Body, float[] Embedding)>();
 var rows = builder.RowSet("c", chunks, map => {
     map.Column("body",      x => x.Body);
-    map.Column("embedding", x => x.Embedding);
+    map.Column("embedding", x => x.Embedding.AsVector());
 });
 
 builder.Append($"INSERT INTO chunk (body, embedding) SELECT c.body, c.embedding FROM {rows}");
 ```
 
-Any other Npgsql type plugin works the same way without that package: build the data source
-yourself and hand it to the dialect. Build it once at startup; the dialect never disposes it. For a
-provider type the interpolation handler has no overload for, bind it with `Sql.Value(x)`.
+A bare `float[]` in a hole is still a compile error, since it could be a vector or an ordinary array;
+`Sql.Value(floats)` sends an ordinary array. For `halfvec`, cast in the SQL: `{x.AsVector()}::halfvec`.
+SQL Server and SQLite refuse a vector with a message saying so.
+
+### The pgvector package
+
+`PureLogicTek.DapperPipeline.PostgreSql.Pgvector` sets everything up in one line: an `NpgsqlDataSource`
+with `UseVector()`, which the container owns and disposes; the dialect switched to send pgvector's own
+binary type; and Dapper type handlers.
+
+```csharp
+services.AddDapperPipelineWithPgvector(connectionString);
+```
+
+What it adds:
+
+- **Faster bulk inserts.** 1,024-dimension rows through the pipeline, median of 7 runs on a local server:
+
+  | Rows | No package | Package |
+  |---:|---:|---:|
+  | 500 | 39 ms | 24 ms |
+  | 2,000 | 178 ms | 85 ms |
+
+- **Reading vectors back.** Without it, Npgsql cannot read a `vector` column at all; select
+  `embedding::real[]` into a `float[]` instead. With it, a vector column reads straight into a `float[]`,
+  `ReadOnlyMemory<float>` or pgvector `Vector` property.
+- **pgvector's own types.** `Vector`, `HalfVector` and `SparseVector` bind with `Sql.Value(x)`, and
+  `vector.SqlParam()` binds a `Vector` named from the variable.
+
+For more than one database or role, use the typed form, once for each. Each gets its own data source,
+registered as a keyed `NpgsqlDataSource` under `typeof(AppDb)`:
+
+<!-- readme-test: skip -->
+```csharp
+services.AddDapperPipelineWithPgvector<AppDb>(appConnectionString);
+services.AddDapperPipelineWithPgvector<WorkerDb>(workerConnectionString);
+```
+
+### Your own data source
+
+For other Npgsql type plugins, build the data source yourself and hand it to the dialect. Build it
+once at startup; the dialect never disposes it. For a provider type the interpolation handler has no
+overload for, bind it with `Sql.Value(x)`.
 
 ```csharp
 using Npgsql;
@@ -1027,15 +1060,6 @@ services.AddDapperPipeline(new PostgreSqlDialect(dataSource));
 
 If the data source is already registered in the container, build the dialect from it:
 `services.AddDapperPipeline(sp => new PostgreSqlDialect(sp.GetRequiredService<NpgsqlDataSource>()))`.
-
-For more than one database or role, use the typed form, once for each. Each gets its own data source,
-registered as a keyed `NpgsqlDataSource` under `typeof(AppDb)`:
-
-<!-- readme-test: skip -->
-```csharp
-services.AddDapperPipelineWithPgvector<AppDb>(appConnectionString);
-services.AddDapperPipelineWithPgvector<WorkerDb>(workerConnectionString);
-```
 
 ## Debugging
 
