@@ -16,6 +16,10 @@ New: PureLogicTek.DapperPipeline.PostgreSql.Pgvector -- services.AddDapperPipeli
 
 Fixes: on PostgreSQL, "tsv @@to_tsquery(...)" written without a space threw "Unknown parameter". The scanner now also skips dollar-quoted strings and block comments that span lines.
 
+Changed: RunAsync now clears state, bindings and the transaction choice when it finishes, so they belong to one run; this reverses the 1.10.0 contract that they survive sequential runs. A run that throws before execution, or whose commands are all excluded, no longer leaves its commands queued.
+
+New: IDapperPipeline&lt;TDatabase&gt; and IDapperPipelineFactory for more than one database or role, AddDapperPipeline(dialect, lifetime) to share a pipeline per DI scope, and PendingCommands.
+
 Changed: ToDebug() shortens a collection or vector longer than 4,000 characters and says so in a warning; ToDebug(fullValues: true) or Context(ctx => ctx.LogSqlFullValues = true) renders everything. SQL Server output is unchanged.
 
 NOTE: the PostgreSQL package now requires Npgsql 10.0.3 or later, and the core requires Dapper 2.1.79 or later.

@@ -14,9 +14,8 @@ namespace DapperPipeline.Pipeline;
 
 /// <summary>
 /// Default <see cref="IDapperPipeline"/> implementation.
-/// Registered as transient — one face is <see cref="IDapperPipeline"/>.
 /// </summary>
-internal sealed class DapperPipeline(
+internal class DapperPipeline(
     IServiceProvider services,
     IQueryBuilderInternal queryBuilder,
     IDapperResultProcessor processor,
@@ -120,6 +119,9 @@ internal sealed class DapperPipeline(
     // -------------------------------------------------------------------------
 
     /// <inheritdoc/>
+    public IReadOnlyList<IQueryCommand> PendingCommands => [.. _commands.Select(c => c.Command)];
+
+    /// <inheritdoc/>
     public IDapperPipeline Register(IQueryCommand? command)
     {
         ThrowIfRunning();
@@ -169,9 +171,8 @@ internal sealed class DapperPipeline(
                 "concurrently is not: two operations sharing an instance interleave their commands " +
                 "and result readers, and compatible result shapes return the wrong rows silently. " +
                 DescribeInFlightRun() +
-                "Resolve a separate IDapperPipeline per concurrent caller (the registration is " +
-                "transient, so every resolution is a fresh instance) instead of caching one and " +
-                "sharing it.");
+                "Give each concurrent caller its own instance, from IDapperPipelineFactory or a " +
+                "transient registration, instead of caching one and sharing it.");
 
         Volatile.Write(ref _runningThreadId, Environment.CurrentManagedThreadId);
         try
@@ -185,6 +186,34 @@ internal sealed class DapperPipeline(
     }
 
     private async Task<IDapperPipeline> RunCoreAsync(CancellationToken token)
+    {
+        // Everything registered or set for this run belongs to it, so every exit clears it: a throw
+        // before execution and an all-excluded batch included. Otherwise the next run on the instance
+        // would build the leftovers again, or run them inside someone else's batch.
+        try
+        {
+            return await BuildAndExecuteAsync(token).ConfigureAwait(false);
+        }
+        finally
+        {
+            ResetAfterRun();
+        }
+    }
+
+    private void ResetAfterRun()
+    {
+        queryBuilder.Clear();
+        _ = processor.Readers;
+        processor.CaughtError = false;
+        _commands.Clear();
+        _skippedCommands.Clear();
+        _scopeIndex = 1;
+        _context.Clear();
+        _state.Clear();
+        _useTransaction = null;
+    }
+
+    private async Task<IDapperPipeline> BuildAndExecuteAsync(CancellationToken token)
     {
         // 1. Pre-validation — fail fast if any IQueryCommand<T> is missing OnResult
         ValidateResultBindings();
@@ -284,24 +313,12 @@ internal sealed class DapperPipeline(
         // ExecuteAsync branch, and silently skipped every OnResult callback.
 
         // 6. Run behaviors → execute
-        try
+        var context = new PipelineContext
         {
-            var context = new PipelineContext
-            {
-                CommandNames = includedCommands.Select(c => c.Name).ToList(),
-                SkippedCommandNames = _skippedCommands.AsReadOnly()
-            };
-            await RunWithBehaviorsAsync(context, readerGroups, token).ConfigureAwait(false);
-        }
-        finally
-        {
-            queryBuilder.Clear();
-            processor.CaughtError = false;
-            _commands.Clear();
-            _skippedCommands.Clear();
-            _scopeIndex = 1;
-            _context.Clear();
-        }
+            CommandNames = includedCommands.Select(c => c.Name).ToList(),
+            SkippedCommandNames = [.. _skippedCommands]
+        };
+        await RunWithBehaviorsAsync(context, readerGroups, token).ConfigureAwait(false);
 
         return this;
     }
@@ -482,9 +499,8 @@ internal sealed class DapperPipeline(
                 "This IDapperPipeline instance already has a RunAsync in flight, so it cannot be " +
                 "configured or given commands right now. A pipeline instance is one logical " +
                 "operation at a time. " + DescribeInFlightRun() +
-                "Resolve a separate IDapperPipeline per concurrent caller (the registration is " +
-                "transient, so every resolution is a fresh instance) instead of caching one and " +
-                "sharing it.");
+                "Give each concurrent caller its own instance, from IDapperPipelineFactory or a " +
+                "transient registration, instead of caching one and sharing it.");
     }
 
     private void ValidateResultBindings()
@@ -685,3 +701,13 @@ internal interface IQueryCommandWithResultBinding
 {
     bool HasResultBinding { get; }
 }
+
+/// <summary>A pipeline bound to the database marked by <typeparamref name="TDatabase"/>.</summary>
+internal sealed class DapperPipeline<TDatabase>(
+    IServiceProvider services,
+    IQueryBuilderInternal queryBuilder,
+    IDapperResultProcessor processor,
+    IDatabaseDialect dialect,
+    IEnumerable<IErrorMapper> errorMappers,
+    ILogger<DapperPipeline> logger)
+    : DapperPipeline(services, queryBuilder, processor, dialect, errorMappers, logger), IDapperPipeline<TDatabase>;

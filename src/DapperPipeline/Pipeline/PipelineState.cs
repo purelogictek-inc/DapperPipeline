@@ -8,6 +8,12 @@ internal sealed class PipelineState : IPipelineState
     private readonly Dictionary<Type, object> _state = [];
     private readonly Dictionary<string, object?> _bindings = [];
 
+    internal void Clear()
+    {
+        _state.Clear();
+        _bindings.Clear();
+    }
+
     // ----- Typed POCO state -----
 
     internal void Set<T>(T value) where T : class =>

@@ -30,6 +30,14 @@ var rows = builder.RowSet("c", chunks, map => {
 builder.Append($"INSERT INTO chunk (body, embedding) SELECT c.body, c.embedding FROM {rows}");
 ```
 
+For more than one database or role, register each under a marker type and ask for
+`IDapperPipeline<AppDb>`:
+
+```csharp
+services.AddDapperPipelineWithPgvector<AppDb>(appConnectionString);
+services.AddDapperPipelineWithPgvector<WorkerDb>(workerConnectionString);
+```
+
 Already building your own data source? Call `PgvectorServiceCollectionExtensions.UsePgvectorTypeHandlers()`
 once, call `UseVector()` on your builder, and pass the data source to `new PostgreSqlDialect(dataSource)`.
 

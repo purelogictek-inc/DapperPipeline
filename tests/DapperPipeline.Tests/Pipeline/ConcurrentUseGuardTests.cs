@@ -83,7 +83,7 @@ public sealed class ConcurrentUseGuardTests : IDisposable
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(
             () => pipeline.RunAsync(CancellationToken.None));
         Assert.Contains("already in flight", ex.Message);
-        Assert.Contains("Resolve a separate IDapperPipeline", ex.Message);
+        Assert.Contains("its own instance", ex.Message);
 
         release.Release();
         await firstRun; // the guarded rejection must not have disturbed the run in flight

@@ -115,6 +115,47 @@ public sealed class PgvectorPackageTests : IDisposable
         await Assert.ThrowsAsync<ObjectDisposedException>(async () => await dataSource.OpenConnectionAsync());
     }
 
+    private sealed class AppDb;
+    private sealed class WorkerDb;
+
+    [SkippableFact]
+    public async Task Typed_setup_gives_each_database_its_own_data_source_and_pipeline()
+    {
+        Skip.IfNot(_available, SkipReason);
+
+        NpgsqlDataSource app, worker;
+        await using (var sp = new ServiceCollection()
+            .AddDapperPipelineWithPgvector<AppDb>(Db.PostgresConnection + ";Application Name=dp_app")
+            .AddDapperPipelineWithPgvector<WorkerDb>(Db.PostgresConnection + ";Application Name=dp_worker")
+            .AddTransient<TestCommand>()
+            .BuildServiceProvider())
+        {
+            app = sp.GetRequiredKeyedService<NpgsqlDataSource>(typeof(AppDb));
+            worker = sp.GetRequiredKeyedService<NpgsqlDataSource>(typeof(WorkerDb));
+            Assert.NotSame(app, worker);
+
+            var vector = new Vector(new float[] { 1, 0, 0 });
+            await sp.GetRequiredService<IDapperPipeline<AppDb>>()
+                .ResolveAndRegister<TestCommand>(c => c.OnBuild = b => b.Append(
+                    $"INSERT INTO {_schema.SqlIdentifier()}.chunk VALUES (1, current_setting('application_name'), {vector.SqlParam()})"))
+                .RunAsync(CancellationToken.None);
+
+            string? body = null;
+            await sp.GetRequiredService<IDapperPipeline<WorkerDb>>()
+                .ResolveAndRegister<TestCommand>(c =>
+                {
+                    c.OnBuild = b => b.Append($"SELECT body || '>' || current_setting('application_name') FROM {_schema.SqlIdentifier()}.chunk");
+                    c.OnProcess = p => p.Read<string>(rows => body = rows.Single());
+                })
+                .RunAsync(CancellationToken.None);
+
+            Assert.Equal("dp_app>dp_worker", body);
+        }
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await app.OpenConnectionAsync());
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await worker.OpenConnectionAsync());
+    }
+
     [Fact]
     public void Configure_runs_against_the_data_source_builder()
     {

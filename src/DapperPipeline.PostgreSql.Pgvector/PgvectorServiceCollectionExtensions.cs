@@ -17,6 +17,7 @@ public static class PgvectorServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <param name="connectionString">The PostgreSQL connection string.</param>
     /// <param name="configure">Further data source configuration, such as other type plugins.</param>
+    /// <param name="lifetime">The pipeline's lifetime, as for <c>AddDapperPipeline(dialect, lifetime)</c>.</param>
     /// <remarks>
     /// The data source is registered as <see cref="NpgsqlDataSource"/>, so the rest of the app can
     /// share it. If you already build your own, use <see cref="UsePgvectorTypeHandlers"/> and pass the
@@ -25,22 +26,50 @@ public static class PgvectorServiceCollectionExtensions
     public static IServiceCollection AddDapperPipelineWithPgvector(
         this IServiceCollection services,
         string connectionString,
-        Action<NpgsqlDataSourceBuilder>? configure = null)
+        Action<NpgsqlDataSourceBuilder>? configure = null,
+        ServiceLifetime lifetime = ServiceLifetime.Transient)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
 
         UsePgvectorTypeHandlers();
+        services.AddSingleton(_ => BuildDataSource(connectionString, configure));
 
-        services.AddSingleton(_ =>
-        {
-            var builder = new NpgsqlDataSourceBuilder(connectionString);
-            builder.UseVector();
-            configure?.Invoke(builder);
-            return builder.Build();
-        });
+        return services.AddDapperPipeline(
+            sp => new PostgreSqlDialect(sp.GetRequiredService<NpgsqlDataSource>()), lifetime);
+    }
 
-        return services.AddDapperPipeline(sp => new PostgreSqlDialect(sp.GetRequiredService<NpgsqlDataSource>()));
+    /// <summary>
+    /// Registers a pipeline with pgvector enabled for the database named by
+    /// <typeparamref name="TDatabase"/>, resolved as <c>IDapperPipeline&lt;TDatabase&gt;</c>. Call once
+    /// per database or role.
+    /// </summary>
+    /// <remarks>
+    /// The data source is registered as a keyed <see cref="NpgsqlDataSource"/>, keyed by
+    /// <c>typeof(TDatabase)</c>, and the container disposes it.
+    /// </remarks>
+    public static IServiceCollection AddDapperPipelineWithPgvector<TDatabase>(
+        this IServiceCollection services,
+        string connectionString,
+        Action<NpgsqlDataSourceBuilder>? configure = null,
+        ServiceLifetime lifetime = ServiceLifetime.Transient)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+
+        UsePgvectorTypeHandlers();
+        services.AddKeyedSingleton(typeof(TDatabase), (_, _) => BuildDataSource(connectionString, configure));
+
+        return services.AddDapperPipeline<TDatabase>(
+            sp => new PostgreSqlDialect(sp.GetRequiredKeyedService<NpgsqlDataSource>(typeof(TDatabase))), lifetime);
+    }
+
+    private static NpgsqlDataSource BuildDataSource(string connectionString, Action<NpgsqlDataSourceBuilder>? configure)
+    {
+        var builder = new NpgsqlDataSourceBuilder(connectionString);
+        builder.UseVector();
+        configure?.Invoke(builder);
+        return builder.Build();
     }
 
     /// <summary>

@@ -15,12 +15,12 @@ namespace DapperPipeline.Abstractions;
 ///     .RunAsync(token);
 /// </code>
 /// <para>
-/// <strong>Thread affinity:</strong> a pipeline instance is one logical operation at a time.
-/// Reusing an instance <em>sequentially</em> is supported — <c>RunAsync</c> resets it — but two
-/// threads must never share one: registration is transient precisely so that every concurrent
-/// caller resolves its own instance. Do not cache a resolved pipeline in a singleton or a test
-/// fixture and hand it to parallel callers; concurrent use throws
-/// <see cref="InvalidOperationException"/>.
+/// <strong>One run at a time.</strong> Everything registered or set on an instance belongs to its
+/// next run: commands, state, bindings, context and the transaction choice. <c>RunAsync</c> clears
+/// all of it on every exit, including a throw before execution and a batch whose commands were all
+/// excluded. Reusing an instance <em>sequentially</em> is supported, but two threads must never share
+/// one: concurrent use throws <see cref="InvalidOperationException"/>. Resolve a separate instance,
+/// or call <see cref="IDapperPipelineFactory"/>, for each concurrent caller.
 /// </para>
 /// <para>
 /// <strong>Never cache a <see cref="Task"/> produced by a pipeline operation.</strong> This is the
@@ -90,11 +90,8 @@ public interface IDapperPipeline
     /// auto-bound under names of the form <c>@TypeNamePropertyName</c> for use in SQL.
     /// </summary>
     /// <remarks>
-    /// State and bindings are <strong>per instance and survive across sequential
-    /// <c>RunAsync</c> calls</strong> — <c>RunAsync</c> resets commands, SQL, and context, but not
-    /// these. A handler that runs several batches sets its ambient context once at the top and
-    /// every run reads it. A fresh resolution starts empty; nothing leaks between instances.
-    /// This is contract, pinned by <c>StatePersistenceAcrossRunsTests</c>.
+    /// State belongs to the next run and is cleared when it ends. A handler that runs several
+    /// batches sets it before each one.
     /// </remarks>
     IDapperPipeline SetState<T>(T value) where T : class;
 
@@ -103,8 +100,7 @@ public interface IDapperPipeline
     /// <c>state.Bound&lt;T&gt;(name)</c> for direct interpolation as <c>@{name}</c>.
     /// </summary>
     /// <remarks>
-    /// Like <see cref="SetState{T}"/>, bindings survive across sequential <c>RunAsync</c> calls
-    /// on the same instance — bind once, run many times.
+    /// Like <see cref="SetState{T}"/>, a binding belongs to the next run and is cleared when it ends.
     /// </remarks>
     IDapperPipeline Bind<T>(string name, T value);
 
@@ -126,6 +122,15 @@ public interface IDapperPipeline
 
     /// <summary>Resolves, configures, and registers a command, exposing it via <paramref name="command"/>.</summary>
     IDapperPipeline ResolveAndRegister<T>(out T command, Action<T>? setup = null) where T : class, IQueryCommand;
+
+    /// <summary>The commands registered for the next run, in registration order.</summary>
+    /// <remarks>
+    /// For guards that check no command is left waiting, such as at the end of a request. A wrapper
+    /// that implements this interface should forward it; the default throws rather than report an
+    /// empty list it cannot know.
+    /// </remarks>
+    IReadOnlyList<IQueryCommand> PendingCommands =>
+        throw new NotSupportedException($"{GetType().Name} does not implement PendingCommands; forward it to the pipeline it wraps.");
 
     // -------------------------------------------------------------------------
     // Execution

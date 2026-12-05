@@ -5,8 +5,49 @@ Notable changes to DapperPipeline. Versions are the NuGet package versions
 
 ## 1.13.0
 
-PostgreSQL work: data sources, pgvector, and a scanner fix. Everything here was run against
+PostgreSQL work: data sources, pgvector, and a scanner fix. Pipelines for more than one database, a
+lifetime choice, and a run that clears everything it was given. Everything here was run against
 PostgreSQL 17 with pgvector 0.8.7 unless marked otherwise.
+
+### ⚠️ Changed — state, bindings and the transaction choice belong to one run
+
+`RunAsync` now clears `SetState` state, `Bind` bindings and the `WithTransaction()` /
+`WithoutTransaction()` choice when it finishes, as it already did commands and context. A pipeline
+builds up to a run, and the run takes everything with it. This reverses the 1.10.0 contract that state
+and bindings survive sequential runs: a handler that set state once and ran several batches now sets it
+before each one. The missing state is reported by name (`state.Require<T>()` or `state.Bound<T>(name)`),
+not silently.
+
+### 🐞 Fixed — a run that never reached the database left its commands queued
+
+Commands, the SQL built so far and the run's settings were cleared only after execution. A throw before
+it (a command's `Build` or `Process`, a validation check) left the commands queued, and the next run on
+the instance built them again. A batch whose commands were all excluded by `ShouldInclude` returned with
+them still queued, to be asked again next run. Every exit of `RunAsync` now clears the instance.
+
+### ✨ New — `IDapperPipeline<TDatabase>` and `IDapperPipelineFactory`
+
+For more than one database, or one database as more than one role. Name each with a marker type:
+
+```csharp
+services.AddDapperPipeline<AppDb>(new PostgreSqlDialect(appConnectionString));
+services.AddDapperPipeline<WorkerDb>(new PostgreSqlDialect(workerConnectionString));
+```
+
+and ask for `IDapperPipeline<AppDb>`. Commands are shared. `IDapperPipelineFactory` creates a fresh
+pipeline on every call, `Create()` or `Create<AppDb>()`, whatever the lifetime. The Pgvector package has
+the typed form too: `AddDapperPipelineWithPgvector<AppDb>(connectionString)`, with a keyed data source
+per database.
+
+### ✨ New — a lifetime for the pipeline
+
+`AddDapperPipeline(dialect, ServiceLifetime.Scoped)` shares one pipeline per DI scope, so every handler
+in a request adds to the same run. Transient stays the default; singleton is refused.
+
+### ✨ New — `PendingCommands`
+
+`IDapperPipeline.PendingCommands` lists the commands registered for the next run, for guards that check
+nothing is left waiting. A wrapper implementing the interface should forward it; the default throws.
 
 ### ✨ New — `PostgreSqlDialect` takes an `NpgsqlDataSource`
 

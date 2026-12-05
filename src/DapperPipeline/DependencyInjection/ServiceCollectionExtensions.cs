@@ -27,10 +27,28 @@ public static class ServiceCollectionExtensions
     /// </remarks>
     public static IServiceCollection AddDapperPipeline(
         this IServiceCollection services,
-        IDatabaseDialect dialect)
+        IDatabaseDialect dialect) =>
+        services.AddDapperPipeline(dialect, ServiceLifetime.Transient);
+
+    /// <summary>
+    /// Registers the DapperPipeline core services with the provided <paramref name="dialect"/>, and
+    /// <see cref="IDapperPipeline"/> with the given <paramref name="lifetime"/>.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="dialect">The database dialect.</param>
+    /// <param name="lifetime">
+    /// Transient (the default) gives every resolution its own pipeline. Scoped shares one per DI scope,
+    /// so every handler in a request adds to the same run. Singleton is refused: a pipeline holds one
+    /// run's commands at a time.
+    /// </param>
+    public static IServiceCollection AddDapperPipeline(
+        this IServiceCollection services,
+        IDatabaseDialect dialect,
+        ServiceLifetime lifetime)
     {
+        ArgumentNullException.ThrowIfNull(dialect);
         services.AddSingleton(dialect);
-        RegisterCore(services);
+        RegisterCore(services, lifetime);
         return services;
     }
 
@@ -40,11 +58,63 @@ public static class ServiceCollectionExtensions
     /// </summary>
     public static IServiceCollection AddDapperPipeline(
         this IServiceCollection services,
-        Func<IServiceProvider, IDatabaseDialect> dialectFactory)
+        Func<IServiceProvider, IDatabaseDialect> dialectFactory) =>
+        services.AddDapperPipeline(dialectFactory, ServiceLifetime.Transient);
+
+    /// <summary>
+    /// Registers the DapperPipeline core services with a dialect built from the container, and
+    /// <see cref="IDapperPipeline"/> with the given <paramref name="lifetime"/>.
+    /// </summary>
+    public static IServiceCollection AddDapperPipeline(
+        this IServiceCollection services,
+        Func<IServiceProvider, IDatabaseDialect> dialectFactory,
+        ServiceLifetime lifetime)
     {
         ArgumentNullException.ThrowIfNull(dialectFactory);
         services.AddSingleton(dialectFactory);
-        RegisterCore(services);
+        RegisterCore(services, lifetime);
+        return services;
+    }
+
+    /// <summary>
+    /// Registers a pipeline for the database named by <typeparamref name="TDatabase"/>, resolved as
+    /// <see cref="IDapperPipeline{TDatabase}"/> or created with <see cref="IDapperPipelineFactory"/>.
+    /// Call once per database; commands are shared by all of them.
+    /// </summary>
+    /// <typeparam name="TDatabase">A marker type the application declares, typically an empty class.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <param name="dialect">The dialect for this database.</param>
+    /// <param name="lifetime">As for <c>AddDapperPipeline(dialect, lifetime)</c>.</param>
+    public static IServiceCollection AddDapperPipeline<TDatabase>(
+        this IServiceCollection services,
+        IDatabaseDialect dialect,
+        ServiceLifetime lifetime = ServiceLifetime.Transient)
+    {
+        ArgumentNullException.ThrowIfNull(dialect);
+        return services.AddDapperPipeline<TDatabase>(_ => dialect, lifetime);
+    }
+
+    /// <summary>
+    /// Registers a pipeline for the database named by <typeparamref name="TDatabase"/>, with a dialect
+    /// built from the container, such as one over a registered <c>NpgsqlDataSource</c>.
+    /// </summary>
+    public static IServiceCollection AddDapperPipeline<TDatabase>(
+        this IServiceCollection services,
+        Func<IServiceProvider, IDatabaseDialect> dialectFactory,
+        ServiceLifetime lifetime = ServiceLifetime.Transient)
+    {
+        ArgumentNullException.ThrowIfNull(dialectFactory);
+        RefuseSingleton(lifetime);
+        if (services.Any(s => s.ServiceType == typeof(PipelineDialect<TDatabase>)))
+            throw new InvalidOperationException(
+                $"A pipeline for {typeof(TDatabase).Name} is already registered. Register each database once.");
+
+        services.AddSingleton(sp => new PipelineDialect<TDatabase>(dialectFactory(sp)));
+        services.Add(new ServiceDescriptor(
+            typeof(IDapperPipeline<TDatabase>),
+            sp => sp.GetRequiredService<IDapperPipelineFactory>().Create<TDatabase>(),
+            lifetime));
+        RegisterShared(services);
         return services;
     }
 
@@ -111,8 +181,18 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    private static void RegisterCore(IServiceCollection services)
+    private static void RefuseSingleton(ServiceLifetime lifetime)
     {
+        if (lifetime == ServiceLifetime.Singleton)
+            throw new ArgumentException(
+                "A pipeline holds one run's commands at a time, so a singleton would share them across " +
+                "every caller. Use Transient, or Scoped to share one per DI scope.", nameof(lifetime));
+    }
+
+    private static void RegisterCore(IServiceCollection services, ServiceLifetime lifetime = ServiceLifetime.Transient)
+    {
+        RefuseSingleton(lifetime);
+
         // QueryBuilder needs the dialect's scanner. Derive it from the registered dialect —
         // a scanner that disagrees with its dialect is never what a consumer wants.
         services.TryAddSingleton<IParameterScanner>(sp =>
@@ -128,6 +208,15 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<ISqlDebugRenderer>(sp =>
             sp.GetRequiredService<IDatabaseDialect>().DebugRenderer);
 
+        services.AddTransient<IQueryBuilderInternal, QueryBuilder>();
+        services.AddTransient<IQueryBuilder>(sp => sp.GetRequiredService<IQueryBuilderInternal>());
+        services.Add(new ServiceDescriptor(typeof(IDapperPipeline), typeof(Pipeline.DapperPipeline), lifetime));
+        RegisterShared(services);
+    }
+
+    /// <summary>What every pipeline needs, whichever database it is for.</summary>
+    private static void RegisterShared(IServiceCollection services)
+    {
         // The pipeline logs, but logging must not be *mandatory*: a web host registers ILogger<T>,
         // while a console runner or a test fixture does not — and the failure is another opaque DI
         // resolution error.
@@ -140,9 +229,9 @@ public static class ServiceCollectionExtensions
             sp.GetService<ILoggerFactory>()?.CreateLogger<Pipeline.DapperPipeline>()
             ?? NullLogger<Pipeline.DapperPipeline>.Instance);
 
-        services.AddTransient<IQueryBuilderInternal, QueryBuilder>();
-        services.AddTransient<IQueryBuilder>(sp => sp.GetRequiredService<IQueryBuilderInternal>());
-        services.AddTransient<IDapperResultProcessor, DapperResultProcessor>();
-        services.AddTransient<IDapperPipeline, Pipeline.DapperPipeline>();
+        services.TryAddTransient<IDapperResultProcessor, DapperResultProcessor>();
+
+        // Transient, so it is resolved from the caller's scope and its pipelines resolve commands there.
+        services.TryAddTransient<IDapperPipelineFactory, DapperPipelineFactory>();
     }
 }

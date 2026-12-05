@@ -163,6 +163,35 @@ services.AddDapperPipeline(new MyDialect(connectionString));
 `PostgreSqlDialect` also takes an `NpgsqlDataSource` — see
 [PostgreSQL: data sources and pgvector](#postgresql-data-sources-and-pgvector).
 
+### Lifetime, and more than one database
+
+`IDapperPipeline` is transient by default: every resolution is a fresh pipeline. Pass a lifetime to
+share one per DI scope instead, so every handler in a request adds to the same run. Singleton is
+refused, because a pipeline holds one run's commands at a time.
+
+<!-- readme-test: skip -->
+```csharp
+services.AddDapperPipeline(new PostgreSqlDialect(connectionString), ServiceLifetime.Scoped);
+```
+
+For more than one database, or one database as more than one role, name each with a marker type and
+ask for the pipeline by that type. Commands are shared by all of them.
+
+<!-- readme-test: skip -->
+```csharp
+public sealed class AppDb;
+public sealed class WorkerDb;
+
+services.AddDapperPipeline<AppDb>(new PostgreSqlDialect(appConnectionString));
+services.AddDapperPipeline<WorkerDb>(new PostgreSqlDialect(workerConnectionString));
+
+public sealed class SearchService(IDapperPipeline<AppDb> pipeline) { … }
+```
+
+`IDapperPipelineFactory` creates a fresh pipeline on every call, whatever the lifetime:
+`factory.Create()` for the default database, `factory.Create<AppDb>()` for a named one. Use it where
+one piece of code needs several pipelines at once, such as a job running work in parallel.
+
 Logging is optional. The pipeline logs through `ILogger<T>` if your app provides one (any web host
 does), and falls back to a no-op logger if not — so `AddDapperPipeline` works in a bare
 `ServiceCollection`, a console runner, or a test fixture with no extra setup. Calling
@@ -462,6 +491,10 @@ public override void Build(IQueryBuilder builder, IPipelineState state)
 ```
 
 `SetState` and `Bind` can be mixed freely.
+
+State and bindings belong to the next run. `RunAsync` clears them when it finishes, along with the
+commands, context and transaction choice, so a handler that runs several batches sets its state before
+each one.
 
 ### Lazy parameter materialization
 
@@ -994,6 +1027,15 @@ services.AddDapperPipeline(new PostgreSqlDialect(dataSource));
 
 If the data source is already registered in the container, build the dialect from it:
 `services.AddDapperPipeline(sp => new PostgreSqlDialect(sp.GetRequiredService<NpgsqlDataSource>()))`.
+
+For more than one database or role, use the typed form, once for each. Each gets its own data source,
+registered as a keyed `NpgsqlDataSource` under `typeof(AppDb)`:
+
+<!-- readme-test: skip -->
+```csharp
+services.AddDapperPipelineWithPgvector<AppDb>(appConnectionString);
+services.AddDapperPipelineWithPgvector<WorkerDb>(workerConnectionString);
+```
 
 ## Debugging
 
