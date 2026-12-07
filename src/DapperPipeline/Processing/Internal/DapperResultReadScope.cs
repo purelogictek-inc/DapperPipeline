@@ -59,6 +59,43 @@ internal sealed class DapperResultReadScope<R>(
     };
 }
 
+/// <summary>A parent-with-children join folded into one parent per key.</summary>
+internal sealed class GroupedReadScope<TParent, TChild, TKey>(
+    Func<TParent, TKey> key,
+    Action<TParent, TChild> addChild,
+    Action<IEnumerable<TParent>> handler,
+    params string[] splitOn) : BaseDapperResultReadScope(splitOn)
+    where TKey : notnull
+{
+    public override Action<SqlMapper.GridReader> Reader => gr =>
+    {
+        // Dapper builds a fresh parent for every row of the join, so keep the first parent seen for
+        // each key and fold every child into that one. The grouping starts empty on every read: a
+        // retried run reads the result again, and must not add its children to the last attempt's.
+        var byKey = new Dictionary<TKey, TParent>();
+        var order = new List<TParent>();   // preserve row order; a HashSet would not
+
+        // Buffered, so every row has been folded in before the handler sees the parents.
+        _ = gr.Read<TParent, TChild, TParent>(
+            (parent, child) =>
+            {
+                var k = key(parent);
+                if (!byKey.TryGetValue(k, out var owner))
+                {
+                    byKey[k] = owner = parent;
+                    order.Add(owner);
+                }
+
+                // An outer join with no match yields a null child — nothing to attach.
+                if (child is not null) addChild(owner, child);
+                return owner;
+            },
+            SplitOn);
+
+        Emit(handler, order);
+    };
+}
+
 internal sealed class DapperResultReadScope<T1, T2, TReturn>(
     Func<T1, T2, TReturn> mapper,
     Action<IEnumerable<TReturn>> handler,

@@ -59,30 +59,8 @@ public sealed class DapperResultProcessor : IDapperResultProcessor
         ArgumentNullException.ThrowIfNull(addChild);
         ArgumentNullException.ThrowIfNull(handler);
 
-        // Dapper builds a fresh parent for every row of the join, so folding children into the
-        // parent it just handed us scatters them across N throwaway objects. Keep the first parent
-        // seen for each key and fold everything into that one.
-        var byKey = new Dictionary<TKey, TParent>();
-        var order = new List<TParent>();   // preserve row order; a HashSet would not
-
-        return Read<TParent, TChild>(
-            (parent, child) =>
-            {
-                var k = key(parent);
-                if (!byKey.TryGetValue(k, out var owner))
-                {
-                    byKey[k] = owner = parent;
-                    order.Add(owner);
-                }
-
-                // An outer join with no match yields a null child — nothing to attach.
-                if (child is not null) addChild(owner, child);
-
-                return owner;
-            },
-            // Dapper yields one entry per ROW; the handler wants one per PARENT.
-            _ => handler(order),
-            splitOn);
+        _scopes.Add(new GroupedReadScope<TParent, TChild, TKey>(key, addChild, handler, splitOn));
+        return this;
     }
 
     /// <inheritdoc/>

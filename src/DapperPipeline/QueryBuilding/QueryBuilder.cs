@@ -1,5 +1,4 @@
 using System.Data;
-using System.Dynamic;
 using System.Text;
 using System.Text.RegularExpressions;
 using Dapper;
@@ -18,7 +17,12 @@ internal sealed partial class QueryBuilder(
 {
     private int _indents;
     private StringBuilder _fullSql = new();
-    private IDictionary<string, object?> _parameters = new ExpandoObject();
+    private ParameterBag _parameters = new();
+
+    // The next free "__n" for a parameter name bound more than once, and the name already holding a
+    // null under it, so a repeat does not search from 2 again.
+    private readonly Dictionary<string, int> _nextOrdinal = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _nullOrdinal = new(StringComparer.Ordinal);
 
     // Per-command state — reset by BeginCommandScope()
     private readonly HashSet<string> _scopedParams = [];
@@ -93,7 +97,7 @@ internal sealed partial class QueryBuilder(
     internal void RegisterBinding(string name, object? value)
     {
         var fullName = name.StartsWith('@') ? name : $"@{name}";
-        _parameters[fullName] = value;
+        _parameters.Set(fullName, value);
         if (value is not null) _valueIndex[value] = fullName;
     }
 
@@ -193,8 +197,10 @@ internal sealed partial class QueryBuilder(
     /// </remarks>
     internal string BindValue(object? value, string callerExpr)
     {
-        // Cross-command value dedup — null doesn't dedupe (each null bind gets a fresh name)
-        if (value is not null && _valueIndex.TryGetValue(value, out var existing))
+        // Cross-command value dedup — null doesn't dedupe (each null bind gets a fresh name), and
+        // neither does a long string, which would be hashed in full to look it up.
+        var indexed = value is not null and not string { Length: > MaxIndexedStringLength };
+        if (indexed && _valueIndex.TryGetValue(value!, out var existing))
             return existing;
 
         // Auto-name with tier escalation
@@ -207,11 +213,11 @@ internal sealed partial class QueryBuilder(
                 // Mint the next ordinal instead of throwing; the engine's own parameter cap is the
                 // backstop. (Same expression + same value never gets here: the value index above
                 // already reused the existing parameter.)
-                if (_parameters.TryGetValue(fullName, out var bound) && !Equals(bound, value))
+                if (_parameters.TryGet(fullName, out var bound) && !Equals(bound, value))
                     fullName = NextOrdinal(fullName, value, callerExpr);
 
-                _parameters[fullName] = value;
-                if (value is not null) _valueIndex[value] = fullName;
+                _parameters.Set(fullName, value);
+                if (indexed) _valueIndex[value!] = fullName;
                 return fullName;
             }
             // Collision with different expression — try next tier
@@ -233,17 +239,30 @@ internal sealed partial class QueryBuilder(
     /// </remarks>
     private string NextOrdinal(string baseName, object? value, string callerExpr)
     {
-        for (var n = 2; ; n++)
+        // A null reuses the ordinal that already holds one. Any other value that reaches here is new:
+        // one already bound was found by the value index, or by the caller's check of the base name.
+        if (value is null && _nullOrdinal.TryGetValue(baseName, out var holdsNull)) return holdsNull;
+
+        // A long string is not in the value index, so look through the ordinals for an equal one.
+        var start = value is string { Length: > MaxIndexedStringLength } ? 2 : _nextOrdinal.GetValueOrDefault(baseName, 2);
+
+        for (var n = start; ; n++)
         {
             var candidate = $"{baseName}__{n}";
 
             // Never steal a name a different expression already owns.
             if (!_registry.TryClaim(candidate, callerExpr)) continue;
 
-            if (!_parameters.TryGetValue(candidate, out var bound)) return candidate; // free
-            if (Equals(bound, value)) return candidate;                               // same value
+            if (_parameters.TryGet(candidate, out var bound) && !Equals(bound, value)) continue;
+
+            if (n >= _nextOrdinal.GetValueOrDefault(baseName, 2)) _nextOrdinal[baseName] = n + 1;
+            if (value is null) _nullOrdinal[baseName] = candidate;
+            return candidate;
         }
     }
+
+    /// <summary>A string longer than this is bound without looking for an equal one already bound.</summary>
+    internal const int MaxIndexedStringLength = 1024;
 
     public void BindShared(object? value, string name)
     {
@@ -254,7 +273,7 @@ internal sealed partial class QueryBuilder(
         {
             if (value is not null) _valueIndex[value] = fullName;
         }
-        else if (value is not null && _parameters.TryGetValue(fullName, out var existing) && !Equals(existing, value))
+        else if (value is not null && _parameters.TryGet(fullName, out var existing) && !Equals(existing, value))
         {
             throw new InvalidOperationException(
                 $"Shared parameter '{fullName}' bound twice with different values. " +
@@ -320,7 +339,7 @@ internal sealed partial class QueryBuilder(
     {
         var name = paramName.TrimStart('@');
         _scopedParams.Add(name);
-        _parameters[$"@p{_scopeIndex:D3}_{name}"] = value;
+        _parameters.Set($"@p{_scopeIndex:D3}_{name}", value);
         return this;
     }
 
@@ -400,28 +419,65 @@ internal sealed partial class QueryBuilder(
     // -------------------------------------------------------------------------
 
     public bool HasQuery => _fullSql.Length > 0;
-    public bool HasReplaceableStatements => Regex.IsMatch(_fullSql.ToString(), "%%(.*?)%%");
+    public bool HasReplaceableStatements =>
+        ContainsPlaceholderMarker() && Regex.IsMatch(_fullSql.ToString(), "%%(.*?)%%");
+
+    /// <summary>Is "%%" anywhere in the SQL? Asked after every command, so it reads the buffer in place.</summary>
+    private bool ContainsPlaceholderMarker()
+    {
+        var endedWithPercent = false;
+        foreach (var chunk in _fullSql.GetChunks())
+        {
+            var span = chunk.Span;
+            if (span.IsEmpty) continue;
+            if (endedWithPercent && span[0] == '%') return true;
+            if (span.IndexOf("%%") >= 0) return true;
+            endedWithPercent = span[^1] == '%';
+        }
+
+        return false;
+    }
     public string Sql => _fullSql.ToString();
     public object Parameters => _parameters;
 
     public void Optimize()
     {
-        var sql = _fullSql.ToString();
+        if (_parameters.Size == 0) return;
+
+        // One pass over the SQL for the names it refers to, not one search of it per parameter.
         var existing = _parameters;
-        _parameters = new ExpandoObject();
-        foreach (var kvp in existing.Where(kvp => sql.Contains(kvp.Key)))
-            _parameters[kvp.Key] = kvp.Value;
+        var used = new ParameterBag(existing.Size);
+        var sql = _fullSql.ToString().AsSpan();
+
+        for (var at = sql.IndexOf('@'); at >= 0 && at < sql.Length;)
+        {
+            var end = at + 1;
+            while (end < sql.Length && (char.IsLetterOrDigit(sql[end]) || sql[end] == '_')) end++;
+
+            if (end > at + 1)
+            {
+                var name = sql[at..end].ToString();
+                if (!used.Has(name) && existing.TryGet(name, out var value)) used.Set(name, value);
+            }
+
+            var next = sql[end..].IndexOf('@');
+            at = next < 0 ? -1 : end + next;
+        }
+
+        _parameters = used;
     }
 
     public void Clear()
     {
         _indents = 0;
         _fullSql.Clear();
-        _parameters = new ExpandoObject();
+        _parameters = new ParameterBag();
         _scopedParams.Clear();
         _registry.Reset();
         _valueIndex.Clear();
         _vectorIndex.Clear();
+        _nextOrdinal.Clear();
+        _nullOrdinal.Clear();
     }
 
     // -------------------------------------------------------------------------

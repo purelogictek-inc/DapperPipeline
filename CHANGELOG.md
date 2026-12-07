@@ -3,7 +3,39 @@
 Notable changes to DapperPipeline. Versions are the NuGet package versions
 (`PureLogicTek.DapperPipeline` and its satellite packages, released together).
 
-## 1.13.1
+## 1.14.0
+
+Performance and memory, from a review of the whole package, with fixes found on the way. A soak test of
+300,000 mixed runs held the heap flat.
+
+### ⚡ Large batches and many-parameter commands no longer slow down faster than they grow
+
+Parameters were kept in an `ExpandoObject`, which searches its names one at a time; a name bound more
+than once searched for its next free number from 2 every time; unused parameters were found by
+searching the SQL once per parameter; and the SQL was copied once per command to look for a
+placeholder. Each is now done in one step. The pipeline's own work to build a run, before → after:
+
+| | Before | After |
+|---|---|---|
+| Batch of 30 commands, 5 parameters each | 0.16 ms, 227 KB | 0.08 ms, 105 KB |
+| Batch of 100 commands | 0.82 ms, 1.7 MB | 0.25 ms, 0.35 MB |
+| Batch of 300 commands | 3.8 ms, 13.7 MB | 0.87 ms, 0.9 MB |
+| `Values` rowset, 300 rows × 3 columns | 61 ms, 15 MB | 0.56 ms, 0.8 MB |
+| `Values` rowset, 600 rows × 3 columns | 494 ms, 60 MB | 0.98 ms, 1.7 MB |
+| One `INSERT` appended per row, 600 rows | 283 ms, 42 MB | 1.8 ms, 2.3 MB |
+
+`IQueryBuilder.Parameters` is still an `IDictionary<string, object?>`, and no longer an
+`ExpandoObject`. A string longer than 1,024 characters is bound without looking for an equal one
+already bound, so it is no longer hashed in full; the same expression still reuses its parameter.
+
+### 🐞 Fixed — `ReadGrouped` doubled its children when a run was retried
+
+The grouping was kept between attempts, so a run with `RetryCount` that failed after the grouped result
+was read, and then retried, added every child a second time. Each read now starts empty.
+
+### 🐞 Fixed — SQLite's `Values` rowset strategy failed above 500 rows with SQLite's own error
+
+It now says so itself, and points to the default `JsonEach` strategy, which has no row limit.
 
 ### 🐞 Fixed — `AddDapperPipelineWithPgvector` could pick up the wrong data source
 

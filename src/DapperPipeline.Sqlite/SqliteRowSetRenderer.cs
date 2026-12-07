@@ -34,9 +34,23 @@ internal sealed class SqliteRowSetRenderer(SqliteRowSetStrategy strategy) : IRow
         return strategy switch
         {
             SqliteRowSetStrategy.JsonEach => RenderJsonEach(rowSet, bind),
-            SqliteRowSetStrategy.Values => ValuesRowSetRenderer.Instance.Render(rowSet, bind),
+            SqliteRowSetStrategy.Values => RenderValues(rowSet, bind),
             _ => throw new InvalidOperationException($"Unknown rowset strategy '{strategy}'."),
         };
+    }
+
+    /// <summary>SQLite's default limit on the terms of a compound SELECT, which is what the Values strategy writes.</summary>
+    internal const int MaxValuesRows = 500;
+
+    private static string RenderValues(ISqlRowSet rowSet, IRowSetBindContext bind)
+    {
+        if (rowSet.RowCount > MaxValuesRows)
+            throw new InvalidOperationException(
+                $"Rowset '{rowSet.Alias}' has {rowSet.RowCount} rows, and the Values strategy writes one SELECT per row: " +
+                $"SQLite allows {MaxValuesRows} by default. Use the default JsonEach strategy, which has no row limit, " +
+                "or insert in batches.");
+
+        return ValuesRowSetRenderer.Instance.Render(rowSet, bind);
     }
 
     private static string RenderJsonEach(ISqlRowSet rowSet, IRowSetBindContext bind)

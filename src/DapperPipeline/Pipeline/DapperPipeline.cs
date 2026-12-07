@@ -515,24 +515,33 @@ internal class DapperPipeline(
         }
     }
 
+    // The retry policy for the last RetryCount asked for, kept so a reused pipeline does not rebuild it.
+    private (int RetryCount, ResiliencePipeline Policy)? _retry;
+
     private ResiliencePipeline BuildResiliencePipeline()
     {
-        if (_context.RetryCount <= 0)
+        var retries = _context.RetryCount;
+        if (retries <= 0)
             return ResiliencePipeline.Empty;
 
-        return new ResiliencePipelineBuilder()
+        if (_retry is { } kept && kept.RetryCount == retries) return kept.Policy;
+
+        var policy = new ResiliencePipelineBuilder()
             .AddRetry(new RetryStrategyOptions
             {
                 ShouldHandle = new PredicateBuilder().Handle<DbException>(dialect.ShouldRetry),
-                MaxRetryAttempts = _context.RetryCount,
+                MaxRetryAttempts = retries,
                 BackoffType = DelayBackoffType.Exponential,
                 OnRetry = args =>
                 {
-                    _context.LogRetry(args.AttemptNumber + 1, _context.RetryCount);
+                    _context.LogRetry(args.AttemptNumber + 1, retries);
                     return ValueTask.CompletedTask;
                 }
             })
             .Build();
+
+        _retry = (retries, policy);
+        return policy;
     }
 
     /// <summary>

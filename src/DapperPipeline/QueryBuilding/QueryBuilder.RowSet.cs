@@ -63,10 +63,15 @@ internal sealed partial class QueryBuilder
             // Rowsets bind many values under the same hint (one per row, or one array per column),
             // so ordinals are the norm here rather than the exception.
             var name = baseName;
-            for (var n = 2; owner._parameters.ContainsKey(name); n++)
-                name = $"{baseName}__{n}";
+            if (owner._parameters.Has(name))
+            {
+                var n = owner._nextOrdinal.GetValueOrDefault(baseName, 2);
+                do name = $"{baseName}__{n++}";
+                while (owner._parameters.Has(name));
+                owner._nextOrdinal[baseName] = n;
+            }
 
-            owner._parameters[name] = value;
+            owner._parameters.Set(name, value);
             return name;
         }
     }
