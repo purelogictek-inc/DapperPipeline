@@ -3,6 +3,22 @@
 Notable changes to DapperPipeline. Versions are the NuGet package versions
 (`PureLogicTek.DapperPipeline` and its satellite packages, released together).
 
+## 1.13.1
+
+### 🐞 Fixed — `AddDapperPipelineWithPgvector` could pick up the wrong data source
+
+The pipeline resolved `NpgsqlDataSource` from the container, so an app that registered its own got it
+replaced by the pipeline's, or, registered afterwards, had its own used for vectors without
+`UseVector()`. The pipeline now always uses the data source it builds, and registers it as
+`NpgsqlDataSource` only when the app has not registered one. The typed
+`AddDapperPipelineWithPgvector<TDatabase>` was not affected.
+
+### ⚡ Faster — debug output of a large vector rowset
+
+Shortening a large collection for debug output read every item to count them. It now stops at the cap:
+logging a 2,000-row rowset of 1,024-dimension vectors at Debug level went from about 12 ms and 47 MB
+allocated to well under a millisecond.
+
 ## 1.13.0
 
 PostgreSQL work: data sources, pgvector, and a scanner fix. Pipelines for more than one database, a

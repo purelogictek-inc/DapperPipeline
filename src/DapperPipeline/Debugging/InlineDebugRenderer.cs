@@ -71,20 +71,26 @@ public abstract class InlineDebugRendererBase : ISqlDebugRenderer
 
         if (value is IEnumerable items)
         {
-            // Keep the leading items that fit, without rendering the ones that do not.
+            // Keep the leading items that fit, and stop at the first that does not: a rowset of
+            // vectors is millions of floats, and walking them all costs more than the run.
             var kept = new List<object?>();
             var length = 0;
-            var total = 0;
+            var fits = true;
             foreach (var item in items)
             {
-                total++;
-                if (length > MaxValueLength) continue;
                 length += Literal(item).Length + 2;
-                if (length <= MaxValueLength) kept.Add(item);
+                if (length > MaxValueLength)
+                {
+                    fits = false;
+                    break;
+                }
+
+                kept.Add(item);
             }
 
-            if (kept.Count == total) return Collection(items);
+            if (fits) return Collection(items);
 
+            var total = items is ICollection collection ? collection.Count : items.Cast<object?>().Count();
             shortened++;
             var rest = kept.Count == 0 ? $"{total} items not shown" : $"{total - kept.Count} more of {total} items";
             return $"{Collection(SameElementType(items, kept))} … {rest}";

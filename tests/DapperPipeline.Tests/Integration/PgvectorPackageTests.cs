@@ -168,6 +168,24 @@ public sealed class PgvectorPackageTests : IDisposable
         Assert.True(called);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_pipeline_uses_its_own_data_source_when_the_app_registers_another(bool appRegistersFirst)
+    {
+        using var other = NpgsqlDataSource.Create("Host=other-host;Database=other");
+        var services = new ServiceCollection();
+        if (appRegistersFirst) services.AddSingleton(other);
+        services.AddDapperPipelineWithPgvector("Host=pipeline-host;Database=vectors");
+        if (!appRegistersFirst) services.AddSingleton(other);
+        using var sp = services.BuildServiceProvider();
+
+        using var conn = sp.GetRequiredService<IDatabaseDialect>().CreateConnection();
+
+        Assert.Contains("pipeline-host", conn.ConnectionString);
+        Assert.Same(other, sp.GetRequiredService<NpgsqlDataSource>());
+    }
+
     [Fact]
     public void SqlParam_names_the_parameter_from_the_variable()
     {

@@ -10,19 +10,11 @@
   <!-- Shared package identity for all packable projects (core + dialect satellites).
        Inert for non-packable projects (tests, benchmarks). -->
   <PropertyGroup Label="Packaging">
-    <Version>1.13.0</Version>
+    <Version>1.13.1</Version>
     <PackageReleaseNotes>
-New: x.AsVector() sends a float[] or ReadOnlyMemory&lt;float&gt; as a vector, in a hole or a rowset; PostgreSQL needs no extra package. PureLogicTek.DapperPipeline.PostgreSql.Pgvector -- services.AddDapperPipelineWithPgvector(connectionString) sets up pgvector in one line: binary vectors for faster bulk inserts, and vector columns read into float[], ReadOnlyMemory&lt;float&gt; or Vector. PostgreSqlDialect takes an NpgsqlDataSource, so Npgsql type plugins are active, and AddDapperPipeline(sp => dialect) builds a dialect from the container. Sql.Value(x) binds a value of any type as a parameter -- a pgvector Vector, an array. A Vector column works in a RowSet as it is.
+Fixes: AddDapperPipelineWithPgvector(connectionString) now always uses the data source it builds; an app that registered its own NpgsqlDataSource could have it replaced, or used for vectors without UseVector(). The typed AddDapperPipelineWithPgvector&lt;TDatabase&gt; was not affected.
 
-Fixes: on PostgreSQL, "tsv @@to_tsquery(...)" written without a space threw "Unknown parameter". The scanner now also skips dollar-quoted strings and block comments that span lines.
-
-Changed: RunAsync now clears state, bindings and the transaction choice when it finishes, so they belong to one run; this reverses the 1.10.0 contract that they survive sequential runs. A run that throws before execution, or whose commands are all excluded, no longer leaves its commands queued.
-
-New: IDapperPipeline&lt;TDatabase&gt; and IDapperPipelineFactory for more than one database or role, AddDapperPipeline(dialect, lifetime) to share a pipeline per DI scope, and PendingCommands.
-
-Changed: ToDebug() shortens a collection or vector longer than 4,000 characters and says so in a warning; ToDebug(fullValues: true) or Context(ctx => ctx.LogSqlFullValues = true) renders everything. SQL Server output is unchanged.
-
-NOTE: the PostgreSQL package now requires Npgsql 10.0.3 or later, and the core requires Dapper 2.1.79 or later.
+Faster: debug output of a large vector rowset stops reading at the 4,000-character cap; it used to read every item.
 
 Full notes: https://github.com/purelogictek-inc/DapperPipeline/blob/main/CHANGELOG.md
     </PackageReleaseNotes>

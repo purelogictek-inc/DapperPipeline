@@ -85,6 +85,36 @@ public sealed class DebugValueCapTests
         Assert.Contains("498, 499, 500]", debug);
     }
 
+    private sealed class CountingCollection(int count) : System.Collections.ICollection
+    {
+        public int Enumerated { get; private set; }
+        public int Count => count;
+        public bool IsSynchronized => false;
+        public object SyncRoot => this;
+        public void CopyTo(Array array, int index) => throw new NotSupportedException();
+
+        public System.Collections.IEnumerator GetEnumerator()
+        {
+            for (var i = 0; i < count; i++)
+            {
+                Enumerated++;
+                yield return 1.5f;
+            }
+        }
+    }
+
+    [Fact]
+    public void Shortening_stops_reading_a_large_collection_at_the_cap()
+    {
+        var values = new CountingCollection(2_000_000);
+        var parameters = new Dictionary<string, object?> { ["@p001_Flat"] = values };
+
+        var debug = PostgreSqlDebugRenderer.Instance.Render("SELECT @p001_Flat", parameters, fullValues: false);
+
+        Assert.Contains("of 2000000 items", debug);
+        Assert.True(values.Enumerated < 10_000, $"read {values.Enumerated} items");
+    }
+
     [Fact]
     public void Full_values_renders_everything_and_drops_the_warning()
     {

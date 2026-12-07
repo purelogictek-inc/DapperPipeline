@@ -1,6 +1,7 @@
 using Dapper;
 using DapperPipeline.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using Pgvector;
 
@@ -20,8 +21,9 @@ public static class PgvectorServiceCollectionExtensions
     /// <param name="configure">Further data source configuration, such as other type plugins.</param>
     /// <param name="lifetime">The pipeline's lifetime, as for <c>AddDapperPipeline(dialect, lifetime)</c>.</param>
     /// <remarks>
-    /// The data source is registered as <see cref="NpgsqlDataSource"/>, so the rest of the app can
-    /// share it.
+    /// The pipeline always uses the data source built here. It is also registered as
+    /// <see cref="NpgsqlDataSource"/> for the rest of the app to share, unless the app has registered
+    /// its own.
     /// </remarks>
     public static IServiceCollection AddDapperPipelineWithPgvector(
         this IServiceCollection services,
@@ -33,10 +35,22 @@ public static class PgvectorServiceCollectionExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
 
         UsePgvectorTypeHandlers();
-        services.AddSingleton(_ => BuildDataSource(connectionString, configure));
+
+        // The dialect takes the data source built here, not whichever NpgsqlDataSource the container
+        // resolves: one the app registers itself may be for another database, or lack UseVector().
+        services.AddSingleton(_ => new PgvectorDataSource(BuildDataSource(connectionString, configure)));
+        services.TryAddSingleton(sp => sp.GetRequiredService<PgvectorDataSource>().DataSource);
 
         return services.AddDapperPipeline(
-            sp => new PostgreSqlDialect(sp.GetRequiredService<NpgsqlDataSource>()) { Pgvector = Encoding }, lifetime);
+            sp => new PostgreSqlDialect(sp.GetRequiredService<PgvectorDataSource>().DataSource) { Pgvector = Encoding }, lifetime);
+    }
+
+    /// <summary>The data source this package built, which the container disposes.</summary>
+    private sealed class PgvectorDataSource(NpgsqlDataSource dataSource) : IAsyncDisposable, IDisposable
+    {
+        public NpgsqlDataSource DataSource { get; } = dataSource;
+        public void Dispose() => DataSource.Dispose();
+        public ValueTask DisposeAsync() => DataSource.DisposeAsync();
     }
 
     /// <summary>
