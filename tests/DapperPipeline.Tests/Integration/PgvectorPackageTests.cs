@@ -187,6 +187,32 @@ public sealed class PgvectorPackageTests : IDisposable
     }
 
     [Fact]
+    public void Reading_a_vector_into_a_float_array_reuses_its_array()
+    {
+        float[] values = [1, 2, 3];
+        float[] buffer = [9, 1, 2, 3, 9];
+
+        Assert.Same(values, new FloatArrayHandler().Parse(new Vector(values)));
+        Assert.Equal([1f, 2f, 3f], new FloatArrayHandler().Parse(new Vector(new ReadOnlyMemory<float>(buffer, 1, 3)))!);
+        Assert.Same(values, new FloatArrayHandler().Parse(values));
+    }
+
+    [Fact]
+    public void A_memory_parameter_is_sent_as_its_array_or_a_copy_of_a_slice()
+    {
+        float[] values = [1, 2, 3];
+        float[] buffer = [9, 1, 2, 3, 9];
+        var whole = new NpgsqlParameter();
+        var slice = new NpgsqlParameter();
+
+        new FloatMemoryHandler().SetValue(whole, values);
+        new FloatMemoryHandler().SetValue(slice, new ReadOnlyMemory<float>(buffer, 1, 3));
+
+        Assert.Same(values, whole.Value);
+        Assert.Equal([1f, 2f, 3f], Assert.IsType<float[]>(slice.Value));
+    }
+
+    [Fact]
     public void SqlParam_names_the_parameter_from_the_variable()
     {
         var qb = new QueryBuilder(new PostgreSqlParameterScanner(), PostgreSqlRowSetRenderer.Instance, InlineDebugRenderer.Instance);

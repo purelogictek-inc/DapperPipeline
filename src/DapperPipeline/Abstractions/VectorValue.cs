@@ -15,6 +15,7 @@ public readonly record struct VectorValue(ReadOnlyMemory<float> Values)
 /// <remarks>
 /// A bare <c>float[]</c> in a hole stays a compile error: it could be a vector or an ordinary array,
 /// so the call says which. <c>Sql.Value(floats)</c> sends an ordinary array.
+/// The values are not copied: what is sent is what the array holds when the pipeline runs.
 /// </remarks>
 public static class VectorExtensions
 {

@@ -48,6 +48,34 @@ public sealed class AsVectorTests
     }
 
     [Fact]
+    public void A_whole_array_is_sent_without_copying_it()
+    {
+        var qb = Postgres();
+        float[] queryVector = [0.1f, 0.2f, 0.3f];
+        ReadOnlyMemory<float> embedding = queryVector;
+
+        qb.Append($"SELECT {queryVector.AsVector()}, {embedding.AsVector()}");
+
+        // The same array twice is one parameter, like any other value used twice.
+        Assert.Equal("SELECT @p001_QueryVector::vector, @p001_QueryVector::vector", qb.Sql);
+        Assert.Same(queryVector, Assert.Single(Params(qb)).Value);
+    }
+
+    [Fact]
+    public void A_slice_of_a_larger_array_is_copied_out()
+    {
+        var qb = Postgres();
+        float[] buffer = [9, 1, 2, 3, 9];
+        var slice = new ReadOnlyMemory<float>(buffer, 1, 3);
+        var prefix = new ReadOnlyMemory<float>(buffer, 0, 3);
+
+        qb.Append($"SELECT {slice.AsVector()}, {prefix.AsVector()}");
+
+        Assert.Equal([1f, 2f, 3f], Assert.IsType<float[]>(Params(qb)["@p001_Slice"]));
+        Assert.Equal([9f, 1f, 2f], Assert.IsType<float[]>(Params(qb)["@p001_Prefix"]));
+    }
+
+    [Fact]
     public void The_where_builder_takes_a_vector()
     {
         var qb = Postgres();

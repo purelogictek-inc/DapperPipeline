@@ -76,7 +76,7 @@ internal sealed class SqliteRowSetRenderer(SqliteRowSetStrategy strategy) : IRow
             }
             w.WriteEndArray();
         }
-        return System.Text.Encoding.UTF8.GetString(buffer.ToArray());
+        return System.Text.Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
     }
 
     private static void WriteValue(Utf8JsonWriter w, object? value)

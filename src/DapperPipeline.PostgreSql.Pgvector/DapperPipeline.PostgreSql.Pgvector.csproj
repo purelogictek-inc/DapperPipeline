@@ -16,6 +16,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="DapperPipeline.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../DapperPipeline.PostgreSql/DapperPipeline.PostgreSql.csproj" />
     <PackageReference Include="Pgvector" />
   </ItemGroup>

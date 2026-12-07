@@ -33,7 +33,7 @@ internal sealed class FloatArrayHandler : SqlMapper.TypeHandler<float[]>
 
     public override float[]? Parse(object value) => value switch
     {
-        Vector v => v.ToArray(),
+        Vector v => PostgreSqlVectorBinder.WholeArrayOrCopy(v.Memory),
         float[] f => f,
         _ => throw new InvalidCastException($"Cannot read a {value.GetType().Name} column as float[]."),
     };
@@ -42,7 +42,7 @@ internal sealed class FloatArrayHandler : SqlMapper.TypeHandler<float[]>
 /// <summary>A vector column read into a <c>ReadOnlyMemory&lt;float&gt;</c>, and that type bound as a parameter.</summary>
 internal sealed class FloatMemoryHandler : SqlMapper.TypeHandler<ReadOnlyMemory<float>>
 {
-    public override void SetValue(IDbDataParameter parameter, ReadOnlyMemory<float> value) => parameter.Value = value.ToArray();
+    public override void SetValue(IDbDataParameter parameter, ReadOnlyMemory<float> value) => parameter.Value = PostgreSqlVectorBinder.WholeArrayOrCopy(value);
 
     public override ReadOnlyMemory<float> Parse(object value) => value switch
     {

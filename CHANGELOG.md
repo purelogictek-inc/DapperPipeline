@@ -19,6 +19,14 @@ Shortening a large collection for debug output read every item to count them. It
 logging a 2,000-row rowset of 1,024-dimension vectors at Debug level went from about 12 ms and 47 MB
 allocated to well under a millisecond.
 
+### ⚡ Fewer copies
+
+A vector made with `AsVector()` from a whole `float[]`, a `ReadOnlyMemory<float>` Dapper parameter, and a
+`vector` column read into a `float[]` now use the array as it is; a slice of a larger array is still
+copied. So a vector is sent as the array holds it when the pipeline runs, as it already was with the
+Pgvector package, and the same array used twice in a query is one parameter. Code that refills one
+array for several vectors in the same run should pass each a copy. SQL Server and SQLite rowsets no longer copy their JSON payload before sending it.
+
 ## 1.13.0
 
 PostgreSQL work: data sources, pgvector, and a scanner fix. Pipelines for more than one database, a

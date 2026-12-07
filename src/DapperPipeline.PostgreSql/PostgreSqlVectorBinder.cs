@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using DapperPipeline.Abstractions;
 
 namespace DapperPipeline.Dialects.PostgreSql;
@@ -18,7 +19,14 @@ internal sealed record PgvectorEncoding(
 internal sealed class PostgreSqlVectorBinder(PgvectorEncoding? encoding) : IVectorBinder
 {
     public object ToParameter(VectorValue vector) =>
-        encoding is null ? vector.Values.ToArray() : encoding.One(vector.Values);
+        encoding is null ? WholeArrayOrCopy(vector.Values) : encoding.One(vector.Values);
+
+    /// <summary>The array behind <paramref name="values"/> when it is exactly that array; a copy otherwise.</summary>
+    internal static float[] WholeArrayOrCopy(ReadOnlyMemory<float> values) =>
+        MemoryMarshal.TryGetArray(values, out var segment) && segment.Array is { } array
+            && segment.Offset == 0 && segment.Count == array.Length
+            ? array
+            : values.ToArray();
 
     public string Reference(string parameterName) => $"{parameterName}::vector";
 }
