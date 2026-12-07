@@ -41,7 +41,7 @@ internal sealed class SqliteRowSetRenderer(SqliteRowSetStrategy strategy) : IRow
 
     private static string RenderJsonEach(ISqlRowSet rowSet, IRowSetBindContext bind)
     {
-        var param = bind.Bind(ToJson(rowSet), $"{rowSet.Alias}_json");
+        var param = bind.Bind(RowSetJson.Serialize(rowSet), $"{rowSet.Alias}_json");
 
         // json_each yields one row per array element, exposing it as `value`; json_extract pulls the
         // columns back out. SQLite is dynamically typed, so a JSON number arrives as INTEGER/REAL and
@@ -55,48 +55,5 @@ internal sealed class SqliteRowSetRenderer(SqliteRowSetStrategy strategy) : IRow
         }
         sb.Append(" FROM json_each(").Append(param).Append(") AS je) AS ").Append(rowSet.Alias);
         return sb.ToString();
-    }
-
-    /// <summary>Serializes the rows as a JSON array of objects.</summary>
-    private static string ToJson(ISqlRowSet rowSet)
-    {
-        var buffer = new MemoryStream();
-        using (var w = new Utf8JsonWriter(buffer))
-        {
-            w.WriteStartArray();
-            for (var row = 0; row < rowSet.RowCount; row++)
-            {
-                w.WriteStartObject();
-                foreach (var col in rowSet.Columns)
-                {
-                    w.WritePropertyName(col.Name);
-                    WriteValue(w, col.Values[row]);
-                }
-                w.WriteEndObject();
-            }
-            w.WriteEndArray();
-        }
-        return System.Text.Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
-    }
-
-    private static void WriteValue(Utf8JsonWriter w, object? value)
-    {
-        switch (value)
-        {
-            case null: w.WriteNullValue(); break;
-            case string s: w.WriteStringValue(s); break;
-            case bool b: w.WriteBooleanValue(b); break;
-            case int i: w.WriteNumberValue(i); break;
-            case long l: w.WriteNumberValue(l); break;
-            case short sh: w.WriteNumberValue(sh); break;
-            case byte by: w.WriteNumberValue(by); break;
-            case decimal d: w.WriteNumberValue(d); break;
-            case double db: w.WriteNumberValue(db); break;
-            case float f: w.WriteNumberValue(f); break;
-            case Guid g: w.WriteStringValue(g); break;
-            case DateTime dt: w.WriteStringValue(dt); break;
-            case DateTimeOffset dto: w.WriteStringValue(dto); break;
-            default: w.WriteStringValue(value.ToString()); break;
-        }
     }
 }

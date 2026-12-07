@@ -30,6 +30,24 @@ SQL is appended, with or without the package.
 A vector with the same contents as one already bound in the run reuses its parameter, as other values
 do: a query that names its vector in the `SELECT` and the `ORDER BY` sends it once.
 
+### ⚡ Rowsets build faster and allocate far less
+
+A rowset column is now built as an array of its own type (`int[]`, `string[]`), not a list of boxed
+cells. PostgreSQL binds that array as it is; SQL Server and SQLite write their JSON from it, into
+rented memory. Building a 10,000-row rowset, before → after:
+
+| | 3 columns | 10 columns |
+|---|---|---|
+| PostgreSQL | 0.39 → 0.11 ms, 835 → 132 KB | 1.79 → 0.48 ms, 3.8 → 0.9 MB |
+| SQL Server | 1.29 → 0.67 ms, 4.9 → 1.2 MB | 4.2 → 1.9 ms, 12.3 → 4.2 MB |
+| SQLite | 1.16 → 0.47 ms, 4.9 → 1.2 MB | 6.1 → 1.8 ms, 12.3 → 4.2 MB |
+
+The database does most of the work of an insert, so the whole run gains less: about 5% on PostgreSQL
+and SQLite at 10 columns, and nothing measurable on SQL Server. The saving is mostly memory.
+
+For a custom dialect: `RowSetColumn.TypedValues` is that array and `CellsOf<T>()` reads it as a `T[]`;
+`Values` works as before. `RowSetJson.Serialize(rowSet)` is the JSON the built-in dialects send.
+
 ### ⚡ Fewer copies
 
 A `vector` column read into a `float[]` uses the array Npgsql read it into, and a

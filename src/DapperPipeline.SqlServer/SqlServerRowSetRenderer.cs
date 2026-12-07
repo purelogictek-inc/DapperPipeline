@@ -48,7 +48,7 @@ internal sealed class SqlServerRowSetRenderer(SqlServerRowSetStrategy strategy, 
 
     private static string RenderOpenJson(ISqlRowSet rowSet, IRowSetBindContext bind)
     {
-        var json = ToJson(rowSet);
+        var json = RowSetJson.Serialize(rowSet);
         var param = bind.Bind(json, $"{rowSet.Alias}_json");
 
         var sb = new StringBuilder("OPENJSON(").Append(param).Append(") WITH (");
@@ -61,49 +61,6 @@ internal sealed class SqlServerRowSetRenderer(SqlServerRowSetStrategy strategy, 
         }
         sb.Append(") AS ").Append(rowSet.Alias);
         return sb.ToString();
-    }
-
-    /// <summary>Serializes the rows as a JSON array of objects — <c>[{"source":"espn","id":1}]</c>.</summary>
-    private static string ToJson(ISqlRowSet rowSet)
-    {
-        var buffer = new MemoryStream();
-        using (var w = new Utf8JsonWriter(buffer))
-        {
-            w.WriteStartArray();
-            for (var row = 0; row < rowSet.RowCount; row++)
-            {
-                w.WriteStartObject();
-                foreach (var col in rowSet.Columns)
-                {
-                    w.WritePropertyName(col.Name);
-                    WriteValue(w, col.Values[row]);
-                }
-                w.WriteEndObject();
-            }
-            w.WriteEndArray();
-        }
-        return System.Text.Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
-    }
-
-    private static void WriteValue(Utf8JsonWriter w, object? value)
-    {
-        switch (value)
-        {
-            case null: w.WriteNullValue(); break;
-            case string s: w.WriteStringValue(s); break;
-            case bool b: w.WriteBooleanValue(b); break;
-            case int i: w.WriteNumberValue(i); break;
-            case long l: w.WriteNumberValue(l); break;
-            case short sh: w.WriteNumberValue(sh); break;
-            case byte by: w.WriteNumberValue(by); break;
-            case decimal d: w.WriteNumberValue(d); break;
-            case double db: w.WriteNumberValue(db); break;
-            case float f: w.WriteNumberValue(f); break;
-            case Guid g: w.WriteStringValue(g); break;
-            case DateTime dt: w.WriteStringValue(dt); break;
-            case DateTimeOffset dto: w.WriteStringValue(dto); break;
-            default: w.WriteStringValue(value.ToString()); break;
-        }
     }
 
     /// <summary>Maps a CLR type to the SQL type OPENJSON's WITH clause declares.</summary>

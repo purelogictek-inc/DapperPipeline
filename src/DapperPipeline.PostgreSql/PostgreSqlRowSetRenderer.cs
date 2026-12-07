@@ -123,8 +123,17 @@ internal sealed class PostgreSqlRowSetRenderer(PgvectorEncoding? encoding = null
 
     private static bool IsVector(RowSetColumn column) => column.ClrType == typeof(VectorValue);
 
-    private static List<ReadOnlyMemory<float>> VectorsOf(RowSetColumn column) =>
-        [.. column.Values.Select(v => ((VectorValue)v!).Values)];
+    private static IReadOnlyList<ReadOnlyMemory<float>> VectorsOf(RowSetColumn column)
+    {
+        if (column.CellsOf<VectorValue>() is { } cells)
+        {
+            var vectors = new ReadOnlyMemory<float>[cells.Length];
+            for (var i = 0; i < cells.Length; i++) vectors[i] = cells[i].Values;
+            return vectors;
+        }
+
+        return [.. column.Values.Select(v => ((VectorValue)v!).Values)];
+    }
 
     /// <summary>
     /// Packs a column's values into an array of its actual CLR type (<c>int[]</c>, not
@@ -137,6 +146,10 @@ internal sealed class PostgreSqlRowSetRenderer(PgvectorEncoding? encoding = null
             throw new InvalidOperationException(
                 $"Rowset column '{column.Name}' is {column.ClrType.Name}, and PostgreSQL cannot bind an array of arrays. " +
                 "For a vector, map the column with AsVector(); otherwise use a provider type, or a string column cast in the SELECT.");
+
+        // Built by the pipeline as an array of the column's type already: bind it as it is.
+        if (column.TypedValues is { } typed && typed.GetType().GetElementType() == column.ClrType)
+            return typed;
 
         var array = Array.CreateInstance(column.ClrType, column.Values.Count);
         for (var i = 0; i < column.Values.Count; i++)

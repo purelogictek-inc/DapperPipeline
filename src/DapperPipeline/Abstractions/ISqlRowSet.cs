@@ -46,4 +46,19 @@ public interface ISqlRowSet
 /// (e.g. <c>int</c> → <c>int4[]</c> on PostgreSQL, <c>int</c> on SQL Server).
 /// </param>
 /// <param name="Values">One entry per row, in row order. Length equals <c>ISqlRowSet.RowCount</c>.</param>
-public sealed record RowSetColumn(string Name, Type ClrType, IReadOnlyList<object?> Values);
+public sealed record RowSetColumn(string Name, Type ClrType, IReadOnlyList<object?> Values)
+{
+    /// <summary>
+    /// The same values as an array of <see cref="ClrType"/> (an <c>int[]</c> for an <c>int</c>
+    /// column), when the column was built by <c>IQueryBuilder.RowSet</c>. A renderer can read or bind
+    /// it without boxing each cell; one that ignores it reads <see cref="Values"/> as before.
+    /// </summary>
+    /// <remarks>Null for a column constructed without it. Do not modify the array.</remarks>
+    public Array? TypedValues { get; init; }
+
+    /// <summary>
+    /// <see cref="TypedValues"/> as a <typeparamref name="T"/> array, when the column's type is exactly
+    /// <typeparamref name="T"/>; otherwise null.
+    /// </summary>
+    public T[]? CellsOf<T>() => ClrType == typeof(T) ? TypedValues as T[] : null;
+}
