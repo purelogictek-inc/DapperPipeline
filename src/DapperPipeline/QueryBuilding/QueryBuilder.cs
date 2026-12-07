@@ -28,6 +28,9 @@ internal sealed partial class QueryBuilder(
     // Keyed by parameter value (using the value's own Equals); value is the parameter name (with @ prefix).
     private readonly Dictionary<object, string> _valueIndex = new(new ValueEqualityComparer());
 
+    // Vectors already bound in this run, by contents; value is the parameter name.
+    private readonly Dictionary<VectorContents, string> _vectorIndex = [];
+
     // 1-based. The first command's parameters are @p001_*, which is what the docs have always
     // promised and what a human expects to read. It was 0-based, so command #1 emitted @p000_* and
     // every example in the README was quietly describing command #2.
@@ -142,7 +145,39 @@ internal sealed partial class QueryBuilder(
     internal string BindVector(VectorValue vector, string callerExpr)
     {
         var binder = RequireVectorBinder();
-        return binder.Reference(BindValue(binder.ToParameter(vector), callerExpr));
+
+        // A vector with the same contents as one already bound reuses its parameter. Otherwise bind
+        // a copy, so refilling the caller's array before the run cannot change what is sent.
+        if (_vectorIndex.TryGetValue(new VectorContents(vector.Values), out var existing))
+            return binder.Reference(existing);
+
+        var snapshot = vector.Values.ToArray();
+        var name = BindValue(binder.ToParameter(new VectorValue(snapshot)), callerExpr);
+        _vectorIndex[new VectorContents(snapshot)] = name;
+        return binder.Reference(name);
+    }
+
+    /// <summary>A vector compared by its contents, bit for bit.</summary>
+    private readonly struct VectorContents(ReadOnlyMemory<float> values) : IEquatable<VectorContents>
+    {
+        private readonly ReadOnlyMemory<float> _values = values;
+        private readonly int _hash = Hash(values.Span);
+
+        public bool Equals(VectorContents other) =>
+            _hash == other._hash && Bytes(_values.Span).SequenceEqual(Bytes(other._values.Span));
+
+        public override bool Equals(object? obj) => obj is VectorContents other && Equals(other);
+        public override int GetHashCode() => _hash;
+
+        private static ReadOnlySpan<byte> Bytes(ReadOnlySpan<float> values) =>
+            System.Runtime.InteropServices.MemoryMarshal.AsBytes(values);
+
+        private static int Hash(ReadOnlySpan<float> values)
+        {
+            var hash = new HashCode();
+            hash.AddBytes(Bytes(values));
+            return hash.ToHashCode();
+        }
     }
 
     private IVectorBinder RequireVectorBinder() => vectorBinder ?? throw new InvalidOperationException(
@@ -386,6 +421,7 @@ internal sealed partial class QueryBuilder(
         _scopedParams.Clear();
         _registry.Reset();
         _valueIndex.Clear();
+        _vectorIndex.Clear();
     }
 
     // -------------------------------------------------------------------------

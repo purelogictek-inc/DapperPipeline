@@ -14,7 +14,7 @@
     <PackageReleaseNotes>
 Fixes: AddDapperPipelineWithPgvector(connectionString) now always uses the data source it builds; an app that registered its own NpgsqlDataSource could have it replaced, or used for vectors without UseVector(). The typed AddDapperPipelineWithPgvector&lt;TDatabase&gt; was not affected.
 
-Faster: debug output of a large vector rowset stops reading at the 4,000-character cap; it used to read every item. A vector from a whole float[] is sent and read without copying it, and SQL Server and SQLite rowsets no longer copy their JSON payload.
+Faster: debug output of a large vector rowset stops reading at the 4,000-character cap; it used to read every item. A vector with the same contents as one already bound in the run reuses its parameter. With the Pgvector package, a vector in a hole is now copied when appended, so refilling the array before the run no longer changes what is sent. A vector column is read into float[] without a copy, and SQL Server and SQLite rowsets no longer copy their JSON payload.
 
 Full notes: https://github.com/purelogictek-inc/DapperPipeline/blob/main/CHANGELOG.md
     </PackageReleaseNotes>

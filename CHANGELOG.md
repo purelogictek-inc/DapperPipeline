@@ -19,13 +19,22 @@ Shortening a large collection for debug output read every item to count them. It
 logging a 2,000-row rowset of 1,024-dimension vectors at Debug level went from about 12 ms and 47 MB
 allocated to well under a millisecond.
 
+### 🐞 Fixed — with the Pgvector package, a vector in a hole was not copied
+
+`{x.AsVector()}` kept a reference to the caller's array until the run, so code that refilled one array
+for several vectors sent the last contents for all of them. A vector in a hole is now copied when the
+SQL is appended, with or without the package.
+
+### ⚡ A vector used twice is sent once
+
+A vector with the same contents as one already bound in the run reuses its parameter, as other values
+do: a query that names its vector in the `SELECT` and the `ORDER BY` sends it once.
+
 ### ⚡ Fewer copies
 
-A vector made with `AsVector()` from a whole `float[]`, a `ReadOnlyMemory<float>` Dapper parameter, and a
-`vector` column read into a `float[]` now use the array as it is; a slice of a larger array is still
-copied. So a vector is sent as the array holds it when the pipeline runs, as it already was with the
-Pgvector package, and the same array used twice in a query is one parameter. Code that refills one
-array for several vectors in the same run should pass each a copy. SQL Server and SQLite rowsets no longer copy their JSON payload before sending it.
+A `vector` column read into a `float[]` uses the array Npgsql read it into, and a
+`ReadOnlyMemory<float>` Dapper parameter over a whole array is sent as that array. SQL Server and
+SQLite rowsets no longer copy their JSON payload before sending it.
 
 ## 1.13.0
 

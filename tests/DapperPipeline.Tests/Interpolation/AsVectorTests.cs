@@ -48,17 +48,47 @@ public sealed class AsVectorTests
     }
 
     [Fact]
-    public void A_whole_array_is_sent_without_copying_it()
+    public void Changing_the_array_after_the_append_does_not_change_what_is_sent()
     {
         var qb = Postgres();
         float[] queryVector = [0.1f, 0.2f, 0.3f];
-        ReadOnlyMemory<float> embedding = queryVector;
 
-        qb.Append($"SELECT {queryVector.AsVector()}, {embedding.AsVector()}");
+        qb.Append($"SELECT {queryVector.AsVector()}");
+        queryVector[0] = 99;
 
-        // The same array twice is one parameter, like any other value used twice.
-        Assert.Equal("SELECT @p001_QueryVector::vector, @p001_QueryVector::vector", qb.Sql);
-        Assert.Same(queryVector, Assert.Single(Params(qb)).Value);
+        Assert.Equal([0.1f, 0.2f, 0.3f], Assert.IsType<float[]>(Params(qb)["@p001_QueryVector"]));
+    }
+
+    [Fact]
+    public void The_same_vector_used_twice_is_one_parameter()
+    {
+        var qb = Postgres();
+        float[] queryVector = [0.1f, 0.2f, 0.3f];
+        float[] sameNumbers = [0.1f, 0.2f, 0.3f];
+
+        qb.Append($"SELECT embedding <=> {queryVector.AsVector()} FROM chunk ORDER BY embedding <=> {queryVector.AsVector()}");
+        qb.Where(w => w.Append($"embedding <=> {sameNumbers.AsVector()} < 0.5"));
+
+        Assert.Equal(
+            "SELECT embedding <=> @p001_QueryVector::vector FROM chunk ORDER BY embedding <=> @p001_QueryVector::vector",
+            qb.Sql);
+        Assert.Single(Params(qb));
+    }
+
+    [Fact]
+    public void One_array_refilled_between_appends_sends_each_set_of_contents()
+    {
+        var qb = Postgres();
+        float[] buffer = [1, 2, 3];
+
+        qb.Append($"SELECT {buffer.AsVector()}");
+        buffer[0] = 7;
+        qb.Append($", {buffer.AsVector()}");
+
+        var sent = Params(qb).Values.Select(v => Assert.IsType<float[]>(v)).ToList();
+        Assert.Equal(2, sent.Count);
+        Assert.Contains(sent, v => v.SequenceEqual(new float[] { 1, 2, 3 }));
+        Assert.Contains(sent, v => v.SequenceEqual(new float[] { 7, 2, 3 }));
     }
 
     [Fact]

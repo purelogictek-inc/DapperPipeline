@@ -187,6 +187,25 @@ public sealed class PgvectorPackageTests : IDisposable
     }
 
     [Fact]
+    public void With_the_package_a_refilled_array_also_sends_each_set_of_contents()
+    {
+        using var sp = new ServiceCollection().AddDapperPipelineWithPgvector("Host=localhost").BuildServiceProvider();
+        var dialect = sp.GetRequiredService<IDatabaseDialect>();
+        var qb = new QueryBuilder(dialect.Scanner, dialect.RowSetRenderer, dialect.DebugRenderer, dialect.VectorBinder);
+        qb.BeginCommandScope(1);
+        float[] buffer = [1, 2, 3];
+
+        qb.Append($"SELECT {buffer.AsVector()}, {buffer.AsVector()}");
+        buffer[0] = 7;
+        qb.Append($", {buffer.AsVector()}");
+
+        var sent = ((IDictionary<string, object?>)qb.Parameters).Values.Select(v => Assert.IsType<Vector>(v).ToArray()).ToList();
+        Assert.Equal(2, sent.Count);
+        Assert.Contains(sent, v => v.SequenceEqual(new float[] { 1, 2, 3 }));
+        Assert.Contains(sent, v => v.SequenceEqual(new float[] { 7, 2, 3 }));
+    }
+
+    [Fact]
     public void Reading_a_vector_into_a_float_array_reuses_its_array()
     {
         float[] values = [1, 2, 3];
